@@ -1,0 +1,14 @@
+{
+  "name": "@homebrew-pipeline/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "homebrew-pipeline": "dist/index.js"
+  },
+  "dependencies": {
+    "@homebrew-pipeline/renderer": "0.1.0",
+    "commander": "15.0.0",
+    "zod": "4.4.3"
+  }
+}

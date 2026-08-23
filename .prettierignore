@@ -1,0 +1,7 @@
+vendor/
+node_modules/
+**/dist/
+output/
+package-lock.json
+MILESTONES.md
+STARTING_TECHNICAL_SPEC.md

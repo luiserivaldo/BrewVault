@@ -1,0 +1,687 @@
+# homebrew-pipeline — Milestone Tracker
+
+**Purpose:** track implementation progress against `STARTING_TECHNICAL_SPEC.md`
+across multiple work sessions and multiple agents. This file is the
+authoritative record of *what is actually done*, not what was attempted or
+partially written. An agent picking up this project reads this file first,
+not prior chat history.
+
+**Rule for every agent working from this file:** do not mark a milestone
+`DONE` unless its acceptance criteria are independently verifiable (tests
+pass, command runs, file exists) by the *next* agent with no context beyond
+this document and the repository. If you stop mid-milestone, leave it
+`IN PROGRESS` and fill in "Handoff notes" before ending your turn — do not
+leave a milestone silently half-finished with no status update. This
+document exists specifically because prior work has a pattern of ending
+development abruptly without recording where it stopped.
+
+**Source documents:**
+- `STARTING_TECHNICAL_SPEC.md` — the target architecture (authoritative for
+  design decisions)
+- Prior scaffold (`homebrewery-forge`, informal name) — a regex/naive
+  implementation that predates this spec. Not the target architecture, but
+  contains tested, portable logic called out per-milestone below as
+  "Reusable from prior scaffold." Do not port its Obsidian-parsing code
+  (`normalize.js`'s regex approach) — the spec explicitly requires an AST
+  parser instead, and the regex approach is known to break on wikilink-like
+  text inside code fences/inline code.
+
+---
+
+## Status legend
+
+| Symbol | Meaning |
+|---|---|
+| `NOT STARTED` | No work done |
+| `IN PROGRESS` | Work started, not passing acceptance criteria yet |
+| `BLOCKED` | Cannot proceed — reason recorded in that milestone's notes |
+| `DONE` | Acceptance criteria verified, tests passing |
+
+## Overview
+
+**Build order below is by product priority, revised after co-developer
+review** — it differs from strict dependency order because reaching a
+usable end-to-end product sooner was prioritized over completing every
+architectural layer in isolation. All dependency relationships (right
+column) are still satisfied by this order; nothing here creates a
+milestone that depends on work sequenced after it.
+
+| Priority order | # | Milestone | Status | Depends on |
+|---|---|---|---|---|
+| 1 | 0 | Lean environment and repository | `DONE` | — |
+| 2 | 1 | Single-file Homebrewery render (vertical slice) | `DONE` | 0 |
+| 3 | 2 | Obsidian compatibility (AST) + manual/local images | `NOT STARTED` | 1 |
+| 4 | 3 | Job engine and recovery | `NOT STARTED` | 1 |
+| 5 | 4 | Batch build and cache | `NOT STARTED` | 2, 3 |
+| 6 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 2, 3 |
+| 7 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4 |
+| 8 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
+| 9 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
+| 10 | 9 | Tauri desktop packaging | `NOT STARTED` | 4, 6, 7 |
+
+**Why pagination (M5) moved after the web UI:** the spec itself already
+permits this — §13 states automatic pagination "should be the next
+renderer milestone rather than an AI feature," explicitly allowing manual
+`\page` markers to carry V1's first end-to-end build. §27's V1 definition
+doesn't list automatic pagination as required. Deferring it isn't cutting a
+corner the spec cares about; it's using an allowance the spec already gave.
+Note this is *user*-placed `\page`, never LLM-placed — deferring automatic
+pagination does not reintroduce the prototype's LLM-managed pagination.
+
+M5 can still be picked up earlier in parallel by a second agent, since its
+only dependency is M1 — it just shouldn't block reaching a usable product.
+
+Do not start 8 or 9 early; the spec is explicit that AI and Tauri
+prerequisites must not be introduced before the deterministic path is
+stable (§2.3, §16, §32).
+
+---
+
+## Milestone 0 — Lean environment and repository
+
+**Goal:** the smallest possible skeleton that proves the toolchain, not the
+pipeline. Trimmed after co-developer review to remove anything that
+doesn't inform Milestone 1's actual risk. **Docker is prepared here but
+does not gate progress to M1** — native development is already confirmed
+working (see below), so the fastest path to de-risking Homebrewery is
+native first, containerized second. This is a sequencing choice only, not
+a reversal of the spec's Docker-first *deployment target* (§2.2 still
+holds for what V1 ships as).
+
+**Confirmed native environment (recorded here so it isn't reverified
+redundantly by the next agent):**
+```text
+Node    26.7.0
+npm     11.19.0
+Git     2.47.3
+Docker  26.1.5
+Compose 2.26.1
+```
+This satisfies the Node engine floor verified directly from the pinned
+Homebrewery checkout (`>=26.4.0`); npm 11.19.0 also satisfies the declared
+`>=10.8 <12` range.
+
+**Deliverables**
+- [x] Git repo initialized as `homebrew-pipeline/`
+- [x] npm workspaces root (`apps/`, `packages/`, `vendor/`, `workflows/`, `docker/`, `tests/`, `examples/`)
+- [x] `.node-version` pinned once the engine floor above is verified against
+      the real checkout, not the cited figure
+- [x] `.npmrc`, `tsconfig.json`, ESLint + Prettier config
+- [x] `apps/cli` skeleton with a `doctor` command
+- [x] Homebrewery pinned via git submodule in `vendor/homebrewery`, exact
+      commit recorded in `DEPENDENCIES.md`
+- [x] `docker/Dockerfile`, `compose.yaml` created (single `app` service per
+      spec §19) — **written in this milestone, but `docker compose up`
+      passing is not required to move to M1**
+
+**Deferred out of M0 (moved to later milestones):**
+- Fastify skeleton / `GET /api/health` → deferred to M7 (functional web UI
+  is where an API server first has a reason to exist)
+- React control panel → deferred to M7 entirely. It proves nothing about
+  the Homebrewery risk and was already agreed to be out of scope this
+  early.
+
+**Reusable from prior scaffold:** none directly (that scaffold had no
+Docker/workspace bootstrap worth keeping — it was single-package). The
+`config.js` secret-rejection check (reject any config key matching
+`/api[_-]?key|token|secret|password/i`) is a good idea and can be
+reimplemented as a Zod refinement in this milestone's config schema.
+
+**Acceptance criteria**
+- `homebrew-pipeline doctor` runs natively and reports, non-fatally for
+  each: Node version, npm version, Homebrewery checkout present + pinned
+  commit, Poppler present/missing, ComfyUI configured endpoint reachable/
+  unreachable, and **Chromium present/missing**. Chromium is not installed
+  in M0 — `doctor` reporting it `missing` here is the *correct* and
+  expected result, not a failure. Installing/configuring Playwright's
+  Chromium is explicitly M1's responsibility (see M1's deliverables),
+  kept out of M0 to keep it lean rather than creating a hidden dependency.
+- `npm run typecheck && npm run lint && npm run test` all pass (even if
+  "test" is a single trivial placeholder test at this stage)
+- `docker/Dockerfile` and `compose.yaml` exist and are believed correct,
+  but are **not required to build successfully yet** — that's verified as
+  part of M1's Docker-parity step, not M0
+
+**Non-goals:** no Markdown parsing, no rendering, no jobs yet, no web
+server, no UI.
+
+**Status:** `DONE`
+**Handoff notes:** Node/npm engines were verified directly against pinned
+Homebrewery commit `f88d6fd844863add0d0dde01bea2c6fb069c4bdd`. The local
+`TheBigVaultOfDnD` source is registered through ignored machine-local
+configuration and mounted read-only by Compose. Chromium was already present
+in the host Playwright cache; the missing branch was separately verified with
+an empty temporary browser path.
+
+---
+
+## Milestone 1 — Single-file Homebrewery render (the risky unknown, resolved first)
+
+**Goal:** prove Homebrewery's local renderer can be called as a library
+dependency at all, before building anything else on top of that assumption.
+This is deliberately sequenced first, ahead of the scanner/parser/job
+engine, because it is the single highest-risk unknown in the whole project
+— everything else is ordinary application code, this is the one dependency
+on an undocumented internal API.
+
+**Deliverables**
+- [x] `packages/renderer` exposing `DocumentRenderer.render(markdown, options): Promise<string>`
+- [x] Renderer adapter locates and calls Homebrewery's actual internal
+      render function — **do not assume a specific file path without
+      checking the pinned checkout first.** Record the exact path/export
+      used in `packages/renderer/README.md` once found, since this is
+      exactly the kind of undocumented, version-fragile integration point
+      that silently breaks on a Homebrewery version bump.
+- [x] `packages/renderer` is the *only* package permitted to import from
+      `vendor/homebrewery` (spec §11 — enforce with an ESLint boundary rule,
+      not just a comment)
+- [x] Install and configure Playwright's Chromium as a project dependency
+      (`npx playwright install --with-deps chromium` natively; installed
+      during image build in Docker per spec §3.2/§19) — this milestone is
+      where Chromium first becomes a real dependency, not M0. Once
+      installed, `homebrew-pipeline doctor` (from M0) should now report
+      Chromium `present` rather than `missing`, both natively and in the
+      container — a simple, concrete check that M0's "missing is fine
+      here" and M1's "must be present here" are both actually wired up
+      correctly.
+- [x] Chromium (Playwright) print-to-PDF wired up per spec §12 (isolated
+      context, network disabled, wait for fonts/assets, explicit Letter
+      page size)
+- [x] Minimal `PdfVerifier` per spec §14: file exists, non-zero size,
+      expected page size, page count > 0, extractable text present. (Full
+      verifier — heading presence, rasterization check — can wait for
+      Milestone 3/4; this milestone needs the smallest version that makes
+      the acceptance test below meaningful.)
+- [x] `tests/fixtures/basic/example.md` — static, checked into the repo
+- [x] `homebrew-pipeline build tests/fixtures/basic/example.md` produces a
+      verified PDF **running natively**
+- [x] The same command reproduces an equivalent verified PDF **running
+      inside `docker compose`**, using the `docker/Dockerfile` /
+      `compose.yaml` drafted in M0. This is the specific gate that prevents
+      "native works, Docker quietly never gets revisited" — M0 explicitly
+      deferred Docker verification here, so this milestone is the one
+      required to actually close that loop, not a later one.
+
+**Reusable from prior scaffold:** the *intent* of
+`packages/exporter/src/export.js` (isolate the Homebrewery-internals lookup
+behind a function that throws a clear, actionable error rather than
+silently misrendering if the expected export shape isn't found) is worth
+keeping as a pattern, even though the file itself guessed at
+`shared/naturalcrit/markdown.js` without verifying against a real checkout.
+Whoever picks up this milestone should verify against the actual pinned
+commit rather than trusting that guess.
+
+**Acceptance criteria (spec §25 Milestone 1, plus the Docker-parity gate above)**
+- Markdown renders through the actual pinned Homebrewery implementation
+- Chromium creates a Letter PDF
+- Verifier passes
+- Same input/config produces equivalent structural output on repeated runs
+  (run twice, diff extracted text — not a byte-identical PDF diff, since
+  Chromium metadata/timestamps will differ)
+- Native and Docker runs both pass — **this milestone is not `DONE` on
+  native success alone**
+- Running M0's `doctor` command again now reports Chromium `present`,
+  natively and in Docker. The non-fatal `missing` branch is verified by
+  pointing the diagnostic at an empty temporary browser path.
+
+**Non-goals:** no Obsidian syntax, no ComfyUI, no AI, no batch mode, no job
+manifest yet (a bare CLI command is fine here — Milestone 3 adds the job
+engine around it).
+
+**Status:** `DONE`
+**Handoff notes:** The verified integration point is the default `render`
+export in `vendor/homebrewery/shared/markdown.js`; it works without starting
+Homebrewery's server or MongoDB routes. Native and Compose builds both produced
+one 612 × 792 pt Letter page with the same 613 extracted characters and the
+same SHA-256 for normalized extracted text. The final PDF was rasterized and
+visually checked for clipping, overlap, missing assets, and unreadable glyphs.
+
+---
+
+## Milestone 2 — Obsidian compatibility (AST) + manual/local images
+
+**Goal:** parse real Obsidian vault content correctly, including inside the
+edge cases regex-based parsing gets wrong — **and** ship a complete
+non-AI, non-ComfyUI image workflow, since user-supplied local images are
+part of the basic workflow, not an advanced feature. Obsidian documents
+already contain local image embeds; this milestone is the first point the
+pipeline is genuinely useful end-to-end without any generation dependency.
+
+**Deliverables — parsing**
+- [ ] `packages/markdown` built on `unified` + `remark-parse` + `remark-gfm`
+      + `unist-util-visit`, per spec §5.7 — **not** a regex-first
+      implementation
+- [ ] Obsidian adapter (in `packages/markdown` or a sibling) implementing:
+      `[[wikilinks]]`, `[[link|alias]]`, `![[image.png]]`, explicit `\page`,
+      configured exclusions
+- [ ] Normalized Document IR per spec §6 (`HeadingNode | ParagraphNode |
+      ListNode | TableNode | ImageNode | CodeBlockNode | RawHtmlNode |
+      PageBreakNode | HomebreweryBlockNode`)
+- [ ] Homebrewery serializer: IR → Homebrewery-flavored Markdown/HTML (kept
+      separate from the parser, per spec §6's "both are adapters around
+      [the IR]")
+- [ ] Project config file support: `.homebrew-pipeline/config.json` per
+      spec §7, including `sourceRoot`, `outputRoot`, `assetRoots`,
+      `include`/`exclude` globs — validated with Zod, not trusted
+      `JSON.parse()` output
+- [ ] Regression test: a wikilink-like string (`[[not a link]]`) inside a
+      fenced code block and inside inline code must NOT be treated as a
+      link. This is the specific failure mode the AST approach exists to
+      fix — write the test that would have caught it in the regex version.
+
+**Deliverables — images (pulled forward from the original M6 draft)**
+- [ ] `ImageProvider` interface (spec §15), introduced here rather than at
+      ComfyUI time, so the interface is established before it has only one
+      implementer
+- [ ] Manual/local `ImageProvider` implementation: validate supported
+      format, copy/install predictably, checksum, record source, return a
+      canonical asset reference consumed by `ImageNode.resolvedPath`
+- [ ] `![[image.png]]` embeds resolve through the `ImageProvider` interface
+      (not a direct filesystem read baked into the parser) — this is what
+      makes the ComfyUI provider in M6 a pure addition rather than a
+      refactor
+
+**Reusable from prior scaffold:** `scanner.js`'s directory-walk and
+case-insensitive asset-index logic is architecture-agnostic and can be
+ported close to as-is (it doesn't touch regex-based link parsing, only
+filesystem indexing) — reuse it for `assetRoots` resolution and for the
+manual `ImageProvider`'s lookup. Its test suite (collision handling,
+`.obsidian`/`.git` exclusion, extension-optional lookup) transfers
+directly. Do **not** port `normalize.js`'s `WIKILINK_RE`/`EMBED_RE` regex
+logic — replace with the AST visitor. The prior scaffold had no
+`ImageProvider` abstraction at all (it called ComfyUI directly) — the
+interface itself is new work.
+
+**Acceptance criteria**
+- An existing Obsidian-style Markdown file (with wikilinks, an aliased
+  link, a local image embed, and a `\page` marker) renders through
+  Milestone 1's pipeline without modifying the source file
+- The code-fence/inline-code regression test above passes
+- A document with a user-supplied local image builds to a correct PDF with
+  no ComfyUI and no AI involved at any point — this is the "basic workflow
+  complete" checkpoint
+- `packages/markdown` has no dependency on `packages/renderer` (parser and
+  renderer stay decoupled per the IR design)
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 3 — Job engine and recovery
+
+**Goal:** replace conversational/session state entirely with on-disk job
+state, safely shared between CLI and (later) web UI processes.
+
+**Deliverables**
+- [ ] `packages/core` job manifest: schema, hashes, locks, logs,
+      restart/resume, source-drift detection — per spec §8
+- [ ] **Exclusive job lock while mutating** (explicitly missing from the
+      prior scaffold — this matters once the web UI can touch the same job
+      directory the CLI is using)
+- [ ] Zod schemas for the manifest and for every job-directory artifact
+      reference — reject malformed `manifest.json` with a clean validation
+      error, not an unhandled parse exception
+- [ ] Structured error taxonomy per spec §22 (`SOURCE_NOT_FOUND`,
+      `SOURCE_OUTSIDE_PROJECT`, `ASSET_NOT_FOUND`, `MARKDOWN_PARSE_FAILED`,
+      `HOMEBREWERY_RENDER_FAILED`, `PAGINATION_FAILED`, `PDF_EXPORT_FAILED`,
+      `PDF_VERIFY_FAILED`, `COMFYUI_UNAVAILABLE`, `COMFYUI_TIMEOUT`,
+      `COMFYUI_INVALID_WORKFLOW`, `SOURCE_CHANGED`, `JOB_LOCKED`), plus an
+      `INTERNAL_ERROR` fallback code — added after review to avoid forcing
+      every possible exception into the taxonomy. Rule:
+      ```text
+      Expected/anticipated application failure -> typed PipelineError with
+        one of the specific codes above
+      Unexpected exception (third-party library fault, unforeseen bug)
+        -> caught and wrapped as PipelineError('INTERNAL_ERROR', { cause: err })
+           at the core/API/CLI boundary, original error preserved via cause
+      ```
+      Every thrown error the *application logic itself* raises deliberately
+      carries a specific code; unexpected exceptions are wrapped rather
+      than misclassified to satisfy the taxonomy, and rather than allowed
+      to propagate as raw uncaught exceptions.
+- [ ] `homebrew-pipeline jobs` / `homebrew-pipeline job <id>` CLI commands
+
+**Reusable from prior scaffold:** `manifest.js`'s core state-machine idea
+(atomic writes via tmp+rename, `record()` refusing out-of-order stage
+completion, resumability from disk alone with no in-memory carry-over) is
+sound and its test suite is a good starting point — port the *logic*, but
+add the lock and the Zod validation the prior version was missing, and
+replace ad-hoc `Error` messages with the coded taxonomy above.
+
+**Acceptance criteria**
+- Terminate a build mid-process (`kill -9` the CLI mid-render) and restart
+  it; it resumes from manifest state alone, with no reference to
+  prior-process memory or chat history
+- Two concurrent processes attempting to mutate the same job directory: the
+  second gets a clean `JOB_LOCKED` error, not a corrupted manifest
+- A hand-corrupted `manifest.json` produces a Zod validation error naming
+  the bad field, not a stack trace from `JSON.parse`
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 4 — Batch build and cache
+
+**Goal:** make directory-scale conversion actually scale — this was the
+clearest gap in the prior scaffold (no caching, and a redundant full
+directory scan per file during batch).
+
+**Deliverables**
+- [ ] `homebrew-pipeline build-dir <directory>`: recursive discovery,
+      include/exclude globs, single directory scan shared across all files
+      in the batch (not re-scanned per file)
+- [ ] Build cache keyed on: source contents + referenced asset hashes +
+      project config + template/layout config + Homebrewery revision +
+      renderer version (spec §17) — skip rendering on a cache hit
+- [ ] Summary reporting: per-file `unchanged` / `rebuilt` / `failed`,
+      matching spec §17's example output format
+
+**Reusable from prior scaffold:** none of the caching logic exists in the
+prior scaffold — build fresh against this milestone's spec. The scanner
+from Milestone 2 should be called once per batch run, not once per file
+(the prior scaffold's `convertOne()`-calls-`scanVault()` pattern was a bug,
+not a pattern to repeat).
+
+**Acceptance criteria**
+- Running `build-dir` twice with no source changes reports 100% `unchanged`
+  and does not re-invoke the renderer
+- Changing one file in a 10+ file batch rebuilds only that file
+- A directory scan happens once per `build-dir` invocation, verifiable by a
+  counter/spy in the test, not just by eyeballing runtime
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 5 — Layout measurement and pagination
+
+**Goal:** deterministic automatic pagination, replacing any notion of an
+LLM (or a human) manually placing every `\page`.
+
+**Deliverables**
+- [ ] Post-render DOM measurement of block rectangles, overflow detection
+- [ ] Deterministic page-break insertion at a safe previous block boundary
+- [ ] Maximum pagination retry count (prevent infinite render loops)
+- [ ] Explicit user `\page` markers are always preserved and never
+      overridden by automatic pagination
+- [ ] Page preview artifacts written to the job's `render/` directory
+
+**Deferred within this milestone (per spec §13):** heading-orphan
+avoidance, table `keepTogether` semantics, statblock `keepTogether` — start
+with conservative block-boundary pagination only; these refinements are
+explicitly allowed to land later.
+
+**Reusable from prior scaffold:** none — the prior scaffold only supported
+manual `\page` splitting (`splitPages()`), which remains useful as the
+*fallback* behavior when automatic pagination is disabled in config, but
+contributes nothing to the measurement/overflow logic itself.
+
+**Acceptance criteria**
+- A fixture document long enough to overflow one page renders across
+  multiple pages with no manually-placed `\page`
+- A fixture with an explicit `\page` keeps that break exactly where placed
+- Pagination terminates (does not loop) even on a pathological
+  never-fits fixture — verify the max-retry ceiling is actually reached and
+  reported, not silently ignored
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 6 — ComfyUI integration
+
+**Goal:** add a ComfyUI implementation of the `ImageProvider` interface
+established in Milestone 2. No LLM yet — prompt is manually entered by the
+user at this milestone, per spec §25. Because the interface already exists
+and already has one working implementation (manual/local, M2), this
+milestone should be a pure addition — if it turns into a refactor of M2's
+code, that's a signal the M2 interface wasn't cut at the right seam.
+
+**Deliverables**
+- [ ] ComfyUI `ImageProvider` implementation: health check, workflow load +
+      schema validation, node mutation, submit, poll, bounded timeout +
+      resume, download, checksum, verify, install
+- [ ] ComfyUI configuration schema (url, workflow path, timeout) — Zod
+      validated
+- [ ] `COMFYUI_UNAVAILABLE` / `COMFYUI_TIMEOUT` / `COMFYUI_INVALID_WORKFLOW`
+      wired to the Milestone 3 error taxonomy
+
+**Reusable from prior scaffold:** `comfyui-client`'s `mutateGraph()` is
+pure, tested, and directly portable (deep-clones the input graph, injects
+prompt/seed/filename-prefix at configured node IDs, throws a clear error if
+a configured node ID is missing). The submit/poll/download functions are
+implemented but were never exercised against a live ComfyUI instance —
+treat them as a first draft to test against a real instance, not as
+verified.
+
+**Acceptance criteria**
+- Health check correctly reports ComfyUI unreachable without crashing the
+  rest of the pipeline (spec §2.5 / §4 — the document app must still start
+  and operate if ComfyUI is absent)
+- A real (or faithfully mocked) ComfyUI instance: submit → poll → download
+  → install completes and the resulting image is referenced correctly by
+  the document IR's `ImageNode`
+- Killing the process mid-poll and restarting resumes rather than
+  resubmitting a duplicate job
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 7 — Functional local web UI
+
+**Goal:** a control panel, not a second implementation of the workflow.
+
+**Deliverables**
+- [ ] Fastify endpoints per spec §5.4 (`/api/projects`, `/api/files`,
+      `/api/build`, `/api/build-directory`, `/api/jobs`, `/api/jobs/:id`,
+      `/api/jobs/:id/log`), bound to `127.0.0.1` only
+- [ ] React control panel pages: Projects, Source browser, Build, Batch
+      build, Jobs, Settings, Diagnostics (spec §5.5)
+- [ ] Docker volume-mount convention for exposing host project directories
+      into the container (spec §18) — documented clearly for the user,
+      since a browser folder picker cannot itself grant container
+      filesystem access
+- [ ] UI calls the same `packages/core` services the CLI calls — no
+      workflow logic duplicated in the API layer or the React app
+
+**Reusable from prior scaffold:** none (no UI existed).
+
+**Acceptance criteria**
+- Every action available in the web UI maps to an existing CLI-equivalent
+  code path in `packages/core` — verified by code review, not just
+  behavior, since "no second implementation" is a structural requirement
+- A batch build started from the web UI produces the identical job
+  directory structure and manifest as the same build started from the CLI
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 8 — Optional AI transforms
+
+**Goal:** the two bounded, optional LLM call sites — and nothing more.
+
+**Deliverables**
+- [ ] `TextTransformProvider` interface (spec §16), provider-neutral
+- [ ] Two supported tasks only: prose rewrite, image-prompt generation
+- [ ] Strict request/response schemas (Zod), token/input bounds enforced
+      before the call is made
+- [ ] Explicit per-job user enablement — AI is never on by default
+- [ ] No tool calling, no multi-turn context, no orchestration role for the
+      model (per spec §32's core rule)
+
+**Explicit non-goal:** AI web-image-search. Not in this milestone, not
+implied by anything above it.
+
+**Acceptance criteria**
+- With AI disabled entirely, every feature from Milestones 1–7 still works
+  unchanged
+- A malformed/out-of-schema model response is rejected before it can reach
+  the document IR or filesystem — verify with a test that feeds back
+  deliberately invalid JSON
+- The transform provider never receives more than the single bounded
+  request object — verify no chat history or prior job state leaks into
+  the prompt
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Milestone 9 — Tauri desktop packaging
+
+**Goal:** native shell around the unchanged core. Do not start this
+milestone, or install any of its prerequisites (Rust, Cargo, Tauri CLI),
+until Milestones 0–7 (at minimum) are done — the spec is explicit about
+this ordering (§2.3, §29).
+
+**Deliverables**
+- [ ] `apps/desktop` (Tauri 2) wrapping the existing core — no document
+      conversion logic implemented inside the Tauri app itself
+- [ ] Native folder selection, filesystem permissions, desktop
+      notifications, native menus, drag and drop, folder-watching controls,
+      native installers, optional tray behavior
+- [ ] CI matrix building Linux (AppImage/deb), Windows (installer), and
+      macOS (app/dmg) artifacts on their respective native runners — not
+      cross-compiled from one OS
+
+**Reusable from prior scaffold:** the earlier Docker-first recommendation
+(cross-platform via Docker Desktop now, Tauri sidecar later) still holds as
+the reasoning for why this milestone is last, not skipped.
+
+**Acceptance criteria**
+- A user can select a folder natively (no volume-mount configuration) and
+  run the same build/batch/jobs flows available in the CLI and web UI
+- The desktop app performs no document processing itself — verified by
+  confirming `apps/desktop` has no dependency on `packages/markdown`,
+  `packages/renderer`, or `packages/images` beyond calling their public
+  interfaces through the core
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
+
+---
+
+## Open risks / unresolved technical questions
+
+Track anything discovered mid-implementation here rather than letting it
+disappear when a session ends. Update in place; don't just append forever —
+mark resolved items `[RESOLVED: <how>]` rather than deleting them.
+
+- [x] **Homebrewery renderer integration point unknown.** [RESOLVED: pinned
+      commit `f88d6fd844863add0d0dde01bea2c6fb069c4bdd` exports the required
+      default `render` function from `shared/markdown.js`; the adapter path is
+      documented in `packages/renderer/README.md`.]
+
+- [x] **Node engine floor unverified.** [RESOLVED: the pinned checkout declares
+      Node `>=26.4.0` and npm `>=10.8 <12`; the repository pins Node 26.7.0.]
+- [x] **Homebrewery's save/share routes expect MongoDB**; [RESOLVED: renderer
+      integration imports `shared/markdown.js` directly and the native and
+      Docker acceptance builds passed without starting the Homebrewery server
+      or any database.]
+- [ ] **ComfyUI submit/poll/download logic is untested against a live
+      instance** (prior scaffold wrote it against API docs only). Resolve
+      in Milestone 6.
+- [x] **Docker parity for the renderer.** [RESOLVED: Compose built the image,
+      reported Chromium and Poppler present, and produced structurally
+      equivalent output with an identical extracted-text SHA-256.]
+
+---
+
+## Agent handoff log
+
+Append an entry every time you stop work, regardless of whether a milestone
+was completed. This is the mechanism that prevents development from ending
+abruptly with no record of state.
+
+```
+### <date> — <milestone worked on>
+Status change: <e.g. "M1: NOT STARTED -> IN PROGRESS">
+What was done:
+What was verified (tests run, commands executed):
+What's left / where to pick up:
+Any new entries added to "Open risks" above:
+```
+
+### Round 1 — co-developer review, tracker revised (no implementation started)
+Status change: none (all milestones still `NOT STARTED`)
+What was done: reviewed by a second agent. Five adjustments proposed and
+accepted, with one partial pushback:
+1. M0 trimmed — React deferred to M7, Docker moved to non-blocking-but-
+   gated-by-M1 rather than gating M0 itself. Native toolchain versions
+   confirmed and recorded in M0 (Node 26.7.0 / npm 11.19.0 / Docker 26.1.5
+   / Compose 2.26.1).
+   *Adjustment on top of the review's proposal:* added an explicit M1
+   acceptance criterion requiring the Docker run to reproduce the native
+   result, so deferring Docker verification in M0 doesn't become
+   deferring it indefinitely. Also added an Open Risks entry to track this.
+2. M1 priority confirmed unchanged.
+3. `ImageProvider` interface + manual/local implementation moved from M6
+   into M2, on the reasoning that local images are basic workflow, not an
+   advanced feature. M6 narrowed to "add the ComfyUI implementation of an
+   already-established interface."
+4. Milestone build order reprioritized: 0, 1, 2, 3, 4, 6, 7, 5, 8, 9
+   (automatic pagination moved after the web UI, as an enhancement).
+   Verified this doesn't violate any stated dependency. Noted that spec
+   §13 already explicitly permits deferring automatic pagination past the
+   first end-to-end build — this ordering uses an allowance the original
+   milestone draft didn't take advantage of, rather than cutting a corner.
+5. M3's absolute "every error carries a taxonomy code" requirement relaxed
+   to: specific codes for expected/anticipated failures, `INTERNAL_ERROR`
+   fallback wrapping unexpected exceptions with cause preserved. Renamed
+   the proposed `BrewcraftError` to `PipelineError` for consistency with
+   the project's actual name — no prior reference to "Brewcraft" exists
+   anywhere else in this project.
+What was verified: none (planning-only round, no code written)
+What's left / where to pick up: Milestone 0, as originally planned
+Any new entries added to "Open risks" above: Docker-parity-for-the-renderer
+entry (see above)
+
+### Round 2 — co-developer review, M0/M1 Chromium mismatch fixed
+Status change: none (all milestones still `NOT STARTED`)
+What was done: co-developer flagged that M0's `doctor` acceptance criteria
+required reporting "Chromium install present" while nothing in M0 installs
+Chromium — Playwright/Chromium was only ever introduced operationally in
+M1. Fixed by making M0's check `present/missing` and explicitly non-fatal
+(same treatment as ComfyUI reachability), and adding an explicit M1
+deliverable to install/configure Playwright's Chromium, natively and in
+Docker, with a concrete follow-up check: re-running `doctor` after M1
+should flip Chromium from `missing` to `present`.
+What was verified: none (planning-only round, no code written)
+What's left / where to pick up: Milestone 0
+Any new entries added to "Open risks" above: none — this was a
+deliverable/acceptance-criteria consistency fix within existing milestones,
+not a new open question
+
+### 2026-08-23 — Milestones 0 and 1 implementation
+Status change: `M0: NOT STARTED -> DONE`; `M1: NOT STARTED -> DONE`
+What was done: initialized the TypeScript/npm-workspaces repository; added
+quality tooling, the CLI and diagnostic checks; pinned Homebrewery 3.22.0 at
+commit `f88d6fd844863add0d0dde01bea2c6fb069c4bdd`; registered
+`TheBigVaultOfDnD` as a read-only local/Compose source; implemented the sole
+Homebrewery adapter boundary, V3 theme compilation, loopback-only asset
+serving, external-network blocking, Playwright Letter export, and the minimal
+Poppler verifier; added the static fixture and repeatability/boundary tests;
+and built an unprivileged Docker runtime with Chromium and Poppler.
+What was verified (tests run, commands executed): `npm run typecheck`,
+`npm run lint`, `npm run test`, `npm run test:integration`, native
+`homebrew-pipeline doctor`, native single-file CLI build, `docker compose
+build app`, container `doctor`, and container single-file CLI build. Native
+and container outputs were one 612 × 792 pt Letter page each; extracted text
+was identical (SHA-256
+`25322deb4b5a2294a14b07bbb042450177ba6a6aa2452114a1c2bdfbeabdd57c`).
+The final PDF was rasterized and visually inspected successfully.
+What's left / where to pick up: Milestone 2. Build the AST-based Obsidian
+adapter and normalized IR against the registered practical vault, then add
+manual/local image resolution. Do not reuse a regex-first parser.
+Any new entries added to "Open risks" above: none. The renderer integration,
+engine-floor, MongoDB-independence, and Docker-parity risks were resolved in
+place.

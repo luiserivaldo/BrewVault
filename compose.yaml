@@ -1,0 +1,16 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    environment:
+      COMFYUI_URL: ${COMFYUI_URL:-}
+      PIPELINE_SOURCE_ROOT: /projects/TheBigVaultOfDnD
+    volumes:
+      - type: bind
+        source: ${BREWVAULT_SOURCE:?Set BREWVAULT_SOURCE in .env}
+        target: /projects/TheBigVaultOfDnD
+        read_only: true
+      - type: bind
+        source: ./output
+        target: /app/output

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "example-vault",
+      "root": "/absolute/path/to/vault",
+      "readOnly": true
+    }
+  ]
+}

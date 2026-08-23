@@ -1,0 +1,3 @@
+[submodule "vendor/homebrewery"]
+	path = vendor/homebrewery
+	url = https://github.com/naturalcrit/homebrewery.git
