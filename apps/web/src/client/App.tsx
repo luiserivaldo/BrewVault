@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type FolderWatch, type JobSummary, type Project } from "./api.js";
+import {
+  api,
+  type Bootstrap as BootstrapState,
+  type FolderWatch,
+  type JobSummary,
+  type Project,
+  type ProjectConfig,
+  type ProjectInspection,
+} from "./api.js";
 import {
   chooseProjectFolder,
   isDesktopRuntime,
@@ -9,14 +17,8 @@ import {
 } from "./desktop.js";
 
 const pages = [
-  ["projects", "Projects"],
-  ["sources", "Source browser"],
-  ["build", "Build"],
-  ["batch", "Batch build"],
-  ["watch", "Folder watch"],
-  ["jobs", "Jobs"],
-  ["settings", "Settings"],
-  ["diagnostics", "Diagnostics"],
+  ["workspace", "Documents"],
+  ["advanced", "Advanced"],
 ] as const;
 type Page = (typeof pages)[number][0];
 
@@ -54,21 +56,32 @@ function ProjectPicker({
 }
 
 export function App() {
-  const [page, setPage] = useState<Page>("projects");
+  const [page, setPage] = useState<Page>("workspace");
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [files, setFiles] = useState<string[]>([]);
+  const [selectedFile, setSelectedFile] = useState("");
+  const [preview, setPreview] = useState<{ jobId: string; projectId: string }>();
+  const [bootstrap, setBootstrap] = useState<BootstrapState>();
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [onboardingRoot, setOnboardingRoot] = useState("");
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
 
   const refreshProjects = useCallback(async () => {
     try {
-      const result = await api.projects();
+      const result = await api.bootstrap();
+      setBootstrap(result);
       setProjects(result.projects);
-      if (!projectId) {
-        const first = result.projects.find((project) => project.available && project.configured);
-        if (first) setProjectId(first.id);
+      if (!projectId || !result.projects.some((project) => project.id === projectId)) {
+        const active = result.state.activeProjectId
+          ? result.projects.find((project) => project.id === result.state.activeProjectId)
+          : undefined;
+        const first =
+          active ?? result.projects.find((project) => project.available && project.configured);
+        setProjectId(first?.id ?? "");
       }
+      if (result.onboardingRequired) setShowOnboarding(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
@@ -85,6 +98,11 @@ export function App() {
 
   useEffect(() => void refreshProjects(), [refreshProjects]);
   useEffect(() => void refreshFiles(), [refreshFiles]);
+  useEffect(() => {
+    if (!bootstrap || !projectId || selectedFile) return;
+    const recent = bootstrap.state.recentDocuments.find((entry) => entry.projectId === projectId);
+    if (recent && files.includes(recent.file)) setSelectedFile(recent.file);
+  }, [bootstrap, files, projectId, selectedFile]);
 
   const registerNativePath = useCallback(
     async (root: string) => {
@@ -92,23 +110,11 @@ export function App() {
         const existing = projects.find((project) => project.root === root);
         if (existing) {
           setProjectId(existing.id);
-          setPage("sources");
+          setPage("workspace");
           return;
         }
-        const basename = root.split(/[\\/]/).filter(Boolean).at(-1) ?? "project";
-        const stem =
-          basename
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "") || "project";
-        let id = stem;
-        let suffix = 2;
-        while (projects.some((project) => project.id === id)) id = `${stem}-${suffix++}`;
-        await api.addProject({ id, root, readOnly: false });
-        await refreshProjects();
-        setProjectId(id);
-        setPage("sources");
-        setNotice(`Registered ${id} from the native folder picker`);
+        setOnboardingRoot(root);
+        setShowOnboarding(true);
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
       }
@@ -126,6 +132,29 @@ export function App() {
 
   const currentTitle = pages.find(([id]) => id === page)?.[1] ?? "BrewVault";
   const selectedProject = projects.find((project) => project.id === projectId);
+  const activateProject = (id: string) => {
+    setProjectId(id);
+    setSelectedFile("");
+    setPreview(undefined);
+    void api.updateState({ activeProjectId: id || null });
+  };
+
+  if (!bootstrap || showOnboarding) {
+    return (
+      <OnboardingWizard
+        initialRoot={onboardingRoot}
+        canCancel={Boolean(bootstrap && !bootstrap.onboardingRequired)}
+        onCancel={() => setShowOnboarding(false)}
+        onComplete={async (id) => {
+          setShowOnboarding(false);
+          setOnboardingRoot("");
+          setProjectId(id);
+          await refreshProjects();
+          setNotice(`BrewVault is ready with ${id}`);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="shell">
@@ -172,70 +201,483 @@ export function App() {
             <button onClick={() => setNotice(undefined)}>Dismiss</button>
           </div>
         )}
-        {page === "projects" && (
-          <Projects
+        {page === "workspace" && (
+          <section className="stack">
+            <div className="workspace-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setOnboardingRoot("");
+                  setShowOnboarding(true);
+                }}
+              >
+                Add project
+              </button>
+              {isDesktopRuntime() && (
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() =>
+                    void chooseProjectFolder().then((root) => {
+                      if (typeof root === "string") void registerNativePath(root);
+                    })
+                  }
+                >
+                  Open folder…
+                </button>
+              )}
+            </div>
+            <div className="workspace-grid">
+              <Sources
+                projects={projects}
+                projectId={projectId}
+                setProjectId={activateProject}
+                files={files}
+                onBuild={(file) => {
+                  setSelectedFile(file);
+                  sessionStorage.setItem("brew-selected-file", file);
+                  void api.updateState({ projectId, recentDocument: file });
+                }}
+              />
+              <Build
+                key={`${projectId}-${selectedFile}`}
+                initialFile={selectedFile}
+                onBuilt={(jobId) => setPreview({ jobId, projectId })}
+                projects={projects}
+                projectId={projectId}
+                setProjectId={activateProject}
+                files={files}
+                setNotice={setNotice}
+                setError={setError}
+              />
+            </div>
+            <div className="panel preview-panel">
+              <div className="section-heading">
+                <div>
+                  <h2>PDF preview</h2>
+                  <p>The preview is served only from a completed verified job.</p>
+                </div>
+              </div>
+              {preview ? (
+                <iframe
+                  title="Verified PDF preview"
+                  src={api.outputUrl(preview.jobId, preview.projectId)}
+                />
+              ) : (
+                <Empty>Build a document to preview its verified PDF here.</Empty>
+              )}
+            </div>
+          </section>
+        )}
+        {page === "advanced" && (
+          <Advanced
             projects={projects}
-            onRefresh={refreshProjects}
-            onSelect={(id) => {
-              setProjectId(id);
-              setPage("sources");
+            projectId={projectId}
+            setProjectId={activateProject}
+            setNotice={setNotice}
+            setError={setError}
+            onRefreshProjects={refreshProjects}
+            onAddProject={() => {
+              setOnboardingRoot("");
+              setShowOnboarding(true);
             }}
-            setNotice={setNotice}
-            setError={setError}
-            onChooseNative={() =>
-              void chooseProjectFolder().then((root) => {
-                if (typeof root === "string") void registerNativePath(root);
-              })
-            }
           />
         )}
-        {page === "sources" && (
-          <Sources
-            projects={projects}
-            projectId={projectId}
-            setProjectId={setProjectId}
-            files={files}
-            onBuild={(file) => {
-              sessionStorage.setItem("brew-selected-file", file);
-              setPage("build");
-            }}
-          />
-        )}
-        {page === "build" && (
-          <Build
-            projects={projects}
-            projectId={projectId}
-            setProjectId={setProjectId}
-            files={files}
-            setNotice={setNotice}
-            setError={setError}
-          />
-        )}
-        {page === "batch" && (
-          <Batch
-            projects={projects}
-            projectId={projectId}
-            setProjectId={setProjectId}
-            setNotice={setNotice}
-            setError={setError}
-          />
-        )}
-        {page === "watch" && (
-          <WatchFolders
-            projects={projects}
-            projectId={projectId}
-            setProjectId={setProjectId}
-            setNotice={setNotice}
-            setError={setError}
-          />
-        )}
-        {page === "jobs" && (
-          <Jobs projectId={projectId} projects={projects} setProjectId={setProjectId} />
-        )}
-        {page === "settings" && <Settings projects={projects} setError={setError} />}
-        {page === "diagnostics" && <Diagnostics />}
       </main>
     </div>
+  );
+}
+
+function projectIdFor(root: string) {
+  const basename = root.split(/[\\/]/).filter(Boolean).at(-1) ?? "project";
+  return (
+    basename
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "project"
+  );
+}
+
+function OnboardingWizard({
+  initialRoot,
+  canCancel,
+  onCancel,
+  onComplete,
+}: {
+  initialRoot: string;
+  canCancel: boolean;
+  onCancel: () => void;
+  onComplete: (id: string) => Promise<void>;
+}) {
+  const [step, setStep] = useState<"welcome" | "select" | "review" | "diagnostics" | "ready">(
+    initialRoot ? "select" : "welcome",
+  );
+  const [root, setRoot] = useState(initialRoot);
+  const [id, setId] = useState(initialRoot ? projectIdFor(initialRoot) : "");
+  const [displayName, setDisplayName] = useState(
+    initialRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? "",
+  );
+  const [inspection, setInspection] = useState<ProjectInspection>();
+  const [draft, setDraft] = useState<ProjectConfig>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [diagnostics, setDiagnostics] = useState<Record<string, unknown>>();
+  const [createdId, setCreatedId] = useState("");
+
+  async function inspect(selectedRoot = root) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = (await api.inspectProject(selectedRoot)).inspection;
+      setRoot(result.projectRoot);
+      setId(projectIdFor(result.projectRoot));
+      setDisplayName(result.projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? "Project");
+      setInspection(result);
+      setDraft(structuredClone(result.config ?? result.suggestedConfig));
+      setConfirmed(false);
+      setStep("review");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseFolder() {
+    const selected = await chooseProjectFolder();
+    if (typeof selected === "string") await inspect(selected);
+  }
+
+  async function configure() {
+    if (!inspection || !draft) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const action =
+        inspection.status === "valid"
+          ? "register"
+          : inspection.status === "missing"
+            ? "create"
+            : "reset";
+      await api.configureProject({
+        id,
+        root: inspection.projectRoot,
+        displayName,
+        expectedDigest: inspection.digest,
+        action,
+        ...(action === "register" ? {} : { config: draft }),
+        confirmed,
+      });
+      setCreatedId(id);
+      const next = await api.bootstrap();
+      setDiagnostics(next.diagnostics);
+      setStep("diagnostics");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="onboarding-shell">
+      <section className="onboarding-card">
+        <div className="brand onboarding-brand">
+          <span className="brand-mark">BV</span>
+          <div>
+            <strong>BrewVault</strong>
+            <small>Local document forge</small>
+          </div>
+        </div>
+        <div className="onboarding-progress" aria-label="Onboarding progress">
+          {(["welcome", "select", "review", "diagnostics", "ready"] as const).map((name, index) => (
+            <span key={name} className={step === name ? "active" : ""}>
+              {index + 1}
+            </span>
+          ))}
+        </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        {step === "welcome" && (
+          <div className="onboarding-copy">
+            <p className="eyebrow">Welcome</p>
+            <h1>Forge local Markdown into D&amp;D-style PDFs.</h1>
+            <p>
+              BrewVault runs on this computer and binds only to <code>127.0.0.1</code>. Your
+              documents are not uploaded, and AI or ComfyUI stays disabled unless you configure it
+              later.
+            </p>
+            <div className="button-row">
+              <button onClick={() => setStep("select")}>Choose a vault</button>
+              {canCancel && (
+                <button className="secondary" onClick={onCancel}>
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {step === "select" && (
+          <div className="onboarding-copy">
+            <p className="eyebrow">Open a project</p>
+            <h1>Choose the folder that contains your Markdown.</h1>
+            <p>
+              BrewVault will inspect the folder first. It will not create configuration or output
+              until you review and confirm the next step.
+            </p>
+            {isDesktopRuntime() ? (
+              <div className="stack">
+                {root && (
+                  <p>
+                    Selected folder: <code>{root}</code>
+                  </p>
+                )}
+                <div className="button-row">
+                  {root && (
+                    <button disabled={busy} onClick={() => void inspect()}>
+                      {busy ? "Inspecting…" : "Inspect selected folder"}
+                    </button>
+                  )}
+                  <button
+                    className={root ? "secondary" : ""}
+                    disabled={busy}
+                    onClick={() => void chooseFolder()}
+                  >
+                    {root ? "Choose a different folder…" : "Open folder…"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="form-grid">
+                <label className="span-2">
+                  Mounted or absolute folder path
+                  <input value={root} onChange={(event) => setRoot(event.target.value)} />
+                </label>
+                <button disabled={busy || !root} onClick={() => void inspect()}>
+                  {busy ? "Inspecting…" : "Inspect folder"}
+                </button>
+              </div>
+            )}
+            <div className="callout disabled-option">
+              <strong>Open one Markdown file</strong>
+              <p>Managed single-file workspaces arrive in M10b.</p>
+            </div>
+          </div>
+        )}
+        {step === "review" && inspection && draft && (
+          <div className="onboarding-copy">
+            <p className="eyebrow">Review project</p>
+            <h1>
+              {inspection.status === "valid"
+                ? "Use the existing configuration"
+                : inspection.status === "missing"
+                  ? "Create project configuration"
+                  : "Reset invalid configuration"}
+            </h1>
+            <p>
+              Config path: <code>{inspection.configPath}</code>
+            </p>
+            {inspection.error && <div className="alert alert-error">{inspection.error}</div>}
+            <div className="form-grid wide">
+              <label>
+                Project ID
+                <input required value={id} onChange={(event) => setId(event.target.value)} />
+              </label>
+              <label>
+                Display name
+                <input
+                  required
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                />
+              </label>
+              <label>
+                Source root
+                <input
+                  value={draft.sourceRoot}
+                  disabled={inspection.status === "valid"}
+                  onChange={(event) => setDraft({ ...draft, sourceRoot: event.target.value })}
+                />
+              </label>
+              <label>
+                Output root
+                <input
+                  value={draft.outputRoot}
+                  disabled={inspection.status === "valid"}
+                  onChange={(event) => setDraft({ ...draft, outputRoot: event.target.value })}
+                />
+              </label>
+              <label className="span-2">
+                Markdown include patterns
+                <input
+                  value={draft.include.join(", ")}
+                  disabled={inspection.status === "valid"}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      include: event.target.value
+                        .split(",")
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </label>
+              <label className="checkbox span-2">
+                <input
+                  type="checkbox"
+                  checked={draft.render.autoPaginate}
+                  disabled={inspection.status === "valid"}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      render: { ...draft.render, autoPaginate: event.target.checked },
+                    })
+                  }
+                />
+                Automatically add safe page breaks when content overflows
+              </label>
+              <div className="span-2 callout">
+                <strong>Local defaults</strong>
+                <p>Manual images enabled · Letter paper · ComfyUI and AI disabled</p>
+              </div>
+              {inspection.status === "invalid" && (
+                <div className="span-2 callout warning-callout">
+                  <strong>The invalid file will be backed up before reset.</strong>
+                  <p>BrewVault will write reviewed defaults and will not salvage invalid values.</p>
+                </div>
+              )}
+              <label className="checkbox span-2">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                />
+                I reviewed the path and configuration operation above
+              </label>
+              <div className="button-row span-2">
+                <button disabled={busy || !confirmed || !id} onClick={() => void configure()}>
+                  {busy
+                    ? "Saving…"
+                    : inspection.status === "valid"
+                      ? "Register project"
+                      : inspection.status === "missing"
+                        ? "Create and register"
+                        : "Back up, reset, and register"}
+                </button>
+                <button className="secondary" onClick={() => setStep("select")}>
+                  Back
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {step === "diagnostics" && (
+          <div className="onboarding-copy">
+            <p className="eyebrow">Project checks</p>
+            <h1>Your local project service is ready.</h1>
+            <div className="metric-grid">
+              {Object.entries(diagnostics ?? {}).map(([name, value]) => (
+                <article className="metric" key={name}>
+                  <span>{name}</span>
+                  <strong>{String(value)}</strong>
+                </article>
+              ))}
+            </div>
+            <p>
+              Bundled runtime and installer smoke checks are part of M10c and are intentionally
+              separate from these project checks.
+            </p>
+            <button onClick={() => setStep("ready")}>Continue</button>
+          </div>
+        )}
+        {step === "ready" && (
+          <div className="onboarding-copy">
+            <p className="eyebrow">Ready</p>
+            <h1>Choose a document and build your first PDF.</h1>
+            <button onClick={() => void onComplete(createdId)}>Open document workspace</button>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+type AdvancedPage = "projects" | "batch" | "watch" | "jobs" | "settings" | "diagnostics";
+
+function Advanced({
+  projects,
+  projectId,
+  setProjectId,
+  setNotice,
+  setError,
+  onRefreshProjects,
+  onAddProject,
+}: {
+  projects: Project[];
+  projectId: string;
+  setProjectId: (id: string) => void;
+  setNotice: (value?: string) => void;
+  setError: (value?: string) => void;
+  onRefreshProjects: () => Promise<void>;
+  onAddProject: () => void;
+}) {
+  const [advancedPage, setAdvancedPage] = useState<AdvancedPage>("batch");
+  const choices: Array<[AdvancedPage, string]> = [
+    ["projects", "Projects"],
+    ["batch", "Batch build"],
+    ["watch", "Folder Watch"],
+    ["jobs", "Jobs"],
+    ["settings", "Settings"],
+    ["diagnostics", "Diagnostics"],
+  ];
+  return (
+    <section className="stack">
+      <div className="advanced-tabs" role="tablist" aria-label="Advanced tools">
+        {choices.map(([id, label]) => (
+          <button
+            key={id}
+            className={advancedPage === id ? "active" : "secondary"}
+            onClick={() => setAdvancedPage(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {advancedPage === "projects" && (
+        <Projects
+          projects={projects}
+          onRefresh={onRefreshProjects}
+          onSelect={setProjectId}
+          setNotice={setNotice}
+          setError={setError}
+          onChooseNative={onAddProject}
+        />
+      )}
+      {advancedPage === "batch" && (
+        <Batch
+          projects={projects}
+          projectId={projectId}
+          setProjectId={setProjectId}
+          setNotice={setNotice}
+          setError={setError}
+        />
+      )}
+      {advancedPage === "watch" && (
+        <WatchFolders
+          projects={projects}
+          projectId={projectId}
+          setProjectId={setProjectId}
+          setNotice={setNotice}
+          setError={setError}
+        />
+      )}
+      {advancedPage === "jobs" && (
+        <Jobs projectId={projectId} projects={projects} setProjectId={setProjectId} />
+      )}
+      {advancedPage === "settings" && <Settings projects={projects} setError={setError} />}
+      {advancedPage === "diagnostics" && <Diagnostics />}
+    </section>
   );
 }
 
@@ -273,6 +715,22 @@ function Projects({
       setAdding(false);
     }
   }
+  async function remove(project: Project) {
+    const verb = project.kind === "linked" ? "unregister" : "remove";
+    if (!window.confirm(`Do you want to ${verb} ${project.displayName ?? project.id}?`)) return;
+    setError(undefined);
+    try {
+      await api.removeProject(project.id);
+      await onRefresh();
+      setNotice(
+        project.kind === "linked"
+          ? `Unregistered ${project.displayName ?? project.id}; its files were not changed.`
+          : `Removed ${project.displayName ?? project.id}`,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
   return (
     <section className="stack">
       <div className="section-heading">
@@ -293,7 +751,7 @@ function Projects({
         {projects.map((project) => (
           <article className="project-card" key={project.id}>
             <div className="card-top">
-              <h3>{project.id}</h3>
+              <h3>{project.displayName ?? project.id}</h3>
               <Status tone={project.available && project.configured ? "ok" : "warn"}>
                 {project.available && project.configured ? "Ready" : "Needs attention"}
               </Status>
@@ -305,12 +763,17 @@ function Projects({
                   ? "Read-only source; output stays in configured writable storage."
                   : "Writable source registered.")}
             </p>
-            <button
-              disabled={!project.available || !project.configured}
-              onClick={() => onSelect(project.id)}
-            >
-              Browse sources
-            </button>
+            <div className="button-row">
+              <button
+                disabled={!project.available || !project.configured}
+                onClick={() => onSelect(project.id)}
+              >
+                Browse sources
+              </button>
+              <button className="secondary" onClick={() => void remove(project)}>
+                {project.kind === "linked" ? "Unregister" : "Remove"}
+              </button>
+            </div>
           </article>
         ))}
         {projects.length === 0 && <Empty>No projects registered yet.</Empty>}
@@ -406,6 +869,8 @@ function Sources({
 }
 
 function Build({
+  initialFile,
+  onBuilt,
   projects,
   projectId,
   setProjectId,
@@ -413,6 +878,8 @@ function Build({
   setNotice,
   setError,
 }: {
+  initialFile?: string;
+  onBuilt?: (jobId: string) => void;
   projects: Project[];
   projectId: string;
   setProjectId: (id: string) => void;
@@ -420,15 +887,19 @@ function Build({
   setNotice: (value?: string) => void;
   setError: (value?: string) => void;
 }) {
-  const [file, setFile] = useState(() => sessionStorage.getItem("brew-selected-file") ?? "");
+  const [file, setFile] = useState(
+    () => initialFile ?? sessionStorage.getItem("brew-selected-file") ?? "",
+  );
   const [prompt, setPrompt] = useState("");
   const [seed, setSeed] = useState("");
   const [rewrite, setRewrite] = useState("");
   const [aiImagePrompt, setAiImagePrompt] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<"idle" | "building" | "complete" | "failed">("idle");
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
+    setProgress("building");
     setError(undefined);
     try {
       const response = await api.build({
@@ -441,8 +912,11 @@ function Build({
       });
       const result = response.result as { outputPath?: string; jobId?: string };
       setNotice(`Build ${result.jobId ?? "completed"}: ${result.outputPath ?? file}`);
+      if (result.jobId) onBuilt?.(result.jobId);
+      setProgress("complete");
       await sendDesktopNotification("BrewVault build complete", result.outputPath ?? file);
     } catch (caught) {
+      setProgress("failed");
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setBusy(false);
@@ -467,40 +941,57 @@ function Build({
           ))}
         </select>
       </label>
-      <label className="span-2">
-        ComfyUI prompt <span className="optional">optional</span>
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          placeholder="Required only when this project uses ComfyUI"
-        />
-      </label>
-      <label>
-        Image seed <span className="optional">optional</span>
-        <input
-          inputMode="numeric"
-          value={seed}
-          onChange={(event) => setSeed(event.target.value)}
-          placeholder="42"
-        />
-      </label>
-      <label className="span-2">
-        AI rewrite instruction <span className="optional">disabled when blank</span>
-        <textarea
-          value={rewrite}
-          onChange={(event) => setRewrite(event.target.value)}
-          maxLength={1000}
-          placeholder="For example: Make the prose concise while preserving rules text"
-        />
-      </label>
-      <label className="checkbox span-2">
-        <input
-          type="checkbox"
-          checked={aiImagePrompt}
-          onChange={(event) => setAiImagePrompt(event.target.checked)}
-        />
-        Explicitly enable a bounded AI-generated ComfyUI prompt for this job
-      </label>
+      <details className="build-options span-2">
+        <summary>Optional image and AI settings</summary>
+        <div className="form-grid">
+          <label className="span-2">
+            ComfyUI prompt <span className="optional">optional</span>
+            <textarea
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="Required only when this project uses ComfyUI"
+            />
+          </label>
+          <label>
+            Image seed <span className="optional">optional</span>
+            <input
+              inputMode="numeric"
+              value={seed}
+              onChange={(event) => setSeed(event.target.value)}
+              placeholder="42"
+            />
+          </label>
+          <label className="span-2">
+            AI rewrite instruction <span className="optional">disabled when blank</span>
+            <textarea
+              value={rewrite}
+              onChange={(event) => setRewrite(event.target.value)}
+              maxLength={1000}
+              placeholder="For example: Make the prose concise while preserving rules text"
+            />
+          </label>
+          <label className="checkbox span-2">
+            <input
+              type="checkbox"
+              checked={aiImagePrompt}
+              onChange={(event) => setAiImagePrompt(event.target.checked)}
+            />
+            Explicitly enable a bounded AI-generated ComfyUI prompt for this job
+          </label>
+        </div>
+      </details>
+      <div className={`build-progress span-2 progress-${progress}`} aria-live="polite">
+        <i />
+        <span>
+          {progress === "building"
+            ? "Building, exporting, and verifying the PDF…"
+            : progress === "complete"
+              ? "Verified PDF ready for preview."
+              : progress === "failed"
+                ? "Build did not complete. Review the error above."
+                : "Ready to build."}
+        </span>
+      </div>
       <button disabled={busy || !projectId || !file}>
         {busy ? "Building and verifying…" : "Build PDF"}
       </button>

@@ -56,6 +56,7 @@ export interface BuildResult {
 
 export interface BuildOptions {
   identity?: string;
+  stateRoot?: string;
   imagePrompt?: string;
   imageSeed?: number;
   rewriteInstruction?: string;
@@ -139,7 +140,9 @@ export class BuildService {
       : project && sourceRelative
         ? path.join(project.resolvedOutputRoot, sourceRelative.replace(/\.md$/i, ".pdf"))
         : path.resolve("output", `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
-    const stateRoot = resolvePipelineStateRoot(project?.projectRoot);
+    const stateRoot = options.stateRoot
+      ? path.resolve(options.stateRoot)
+      : resolvePipelineStateRoot(project?.projectRoot);
     const sourceHash = sha256(source);
     const existing = await JobStore.findResumable(stateRoot, sourcePath, outputPath);
     const jobId = existing

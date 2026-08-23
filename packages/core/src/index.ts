@@ -22,7 +22,19 @@ export {
   projectConfigSchema,
 } from "./project-config.js";
 export type { ProjectConfig, ResolvedProjectConfig } from "./project-config.js";
+export { DEFAULT_PROJECT_CONFIG, ProjectConfigService } from "./project-config-service.js";
+export type {
+  ConfigureProjectInput,
+  ConfigureProjectResult,
+  ProjectConfigInspection,
+  ProjectConfigInspectionStatus,
+} from "./project-config-service.js";
 export { ProjectRegistry, projectSourceSchema, sourceRegistrySchema } from "./project-registry.js";
-export type { ProjectSource, RegisteredProject } from "./project-registry.js";
+export type {
+  ProjectRegistryState,
+  ProjectSource,
+  RegisteredProject,
+  SourceRegistry,
+} from "./project-registry.js";
 export { MAX_PAGINATION_RETRIES, PaginationService } from "./pagination-service.js";
 export type { PaginateOptions, PaginationPass, PaginationResult } from "./pagination-service.js";

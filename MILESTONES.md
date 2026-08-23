@@ -37,6 +37,30 @@ development abruptly without recording where it stopped.
 | `BLOCKED` | Cannot proceed — reason recorded in that milestone's notes |
 | `DONE` | Acceptance criteria verified, tests passing |
 
+## Branching strategy
+
+Only one agent (Codex) works on this project at a time, so the repository uses
+one short-lived feature branch per sub-milestone rather than a larger GitFlow
+process. `develop` is the integration branch and each completed sub-milestone
+is also merged or fast-forwarded to `main` so the useful checkpoints ship
+independently.
+
+```text
+develop
+  \u2514\u2500\u2500 feature/m10a-project-config-workspace-ui
+  \u2514\u2500\u2500 feature/m10b-managed-import-export
+  \u2514\u2500\u2500 feature/m10c-installer-release
+```
+
+- Branch from `develop`, not `main`, for each sub-milestone.
+- Merge into `develop` only after that sub-milestone's acceptance criteria and
+  proportional verification pass.
+- Merge or fast-forward `develop` into `main` at every sub-milestone boundary.
+- Delete merged feature branches and tag the completed `main` checkpoint as
+  `m10a-complete`, `m10b-complete`, or `m10c-complete`.
+- Completion tags are rollback references. Only `desktop-v*` tags trigger the
+  installer release workflow.
+
 ## Overview
 
 **Build order below is by product priority, revised after co-developer
@@ -59,7 +83,15 @@ milestone that depends on work sequenced after it.
 | 9 | 5 | Automatic pagination (enhancement) | `DONE` | 1 |
 | 10 | 8 | Optional AI transforms | `DONE` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `DONE` | 4.5, 6, 7 |
-| 12 | 10 | End-user installers and first-run wizard | `NOT STARTED` | 9 |
+| 12 | 10a | Project config service + simplified workspace UI | `DONE` | 7, 9 |
+| 13 | 10b | Managed single-file import and export | `NOT STARTED` | 10a |
+| 14 | 10c | Installer packaging, release pipeline, clean-VM verification | `NOT STARTED` | 10a, 10b |
+
+**Milestone 10 is split into 10a/10b/10c.** The original combined draft had
+no independently shippable checkpoint between core configuration, managed
+imports, and multi-platform release work. The split follows those natural
+service boundaries so configuration/navigation improvements can ship before
+the riskier installer and clean-machine release gate.
 
 **External QA correction:** M3 and M4 had drifted to `NOT STARTED` in this
 overview despite being complete in their sections and handoff log. The
@@ -705,83 +737,155 @@ M10 must run and verify the native workflow before publishing a release.
 
 ---
 
-## Milestone 10 — End-user installers and first-run wizard
+## Milestone 10a — Project configuration service and simplified workspace UI
 
-**Goal:** turn M9's verified packaging foundation into a release a
-nontechnical user can download, install, launch, and configure without a
-terminal or developer toolchain.
+**Goal:** close the two most-felt usability gaps from real testing: an
+unconfigured vault cannot be linked without hand-written JSON, and the current
+eight-destination navigation presents workflow and developer surfaces with
+equal weight. M10a ships against the existing web/desktop runtime without
+waiting for release publication.
 
-The npm/Rust commands remain valid for contributors, but they are explicitly
-not an end-user installation path. The released application must contain every
-runtime dependency it needs.
+**Deliverables**
 
-**Required public artifacts**
-
-- [ ] Versioned Windows NSIS `.exe` installer built on a native Windows runner
-- [ ] Versioned Debian/Ubuntu `.deb` package built on a native Linux runner
-- [ ] Versioned general-Linux `.AppImage` built on a native Linux runner
-- [ ] SHA-256 checksum manifest published beside every artifact
-- [ ] Release notes state supported operating systems/architectures and whether
-      code signing is present; unsigned artifacts must never be described as
-      signed
-- [ ] Tagged release automation verifies the application before attaching the
-      artifacts to a GitHub Release, rather than leaving them as ephemeral CI
-      workspace output
-
-**First-run experience**
-
-- [ ] Normal install/launch opens BrewVault without a terminal window or any
-      request to install Node, npm, Rust, Playwright, Poppler, Git, or Docker
-- [ ] A guided wizard explains local-only operation, selects a vault through
-      the native picker, and detects whether project configuration exists
-- [ ] Existing `.homebrew-pipeline/config.json` is validated and summarized
-      before registration
-- [ ] An unconfigured vault can be configured through an explicit, reviewed
-      create step covering source root, output root, Markdown inclusion, and
-      automatic pagination; optional ComfyUI/AI setup remains skipped/off
-- [ ] Config writes reuse the core schema, are atomic, cannot escape the chosen
-      project, and never silently overwrite an existing file
-- [ ] Packaged-runtime diagnostics run inside the wizard; failures show a
-      friendly recovery screen and a copyable diagnostic report
-- [ ] Completion opens the existing application with the project selected;
-      relaunch remembers completion and the registered project through the OS
-      application config directory
-- [ ] Uninstall removes application-owned files as documented and does not
-      remove vault Markdown, project output, or project configuration
-
-**Architecture constraints**
-
-- The wizard must call shared core project/config services. Do not duplicate
-  the config schema in React or move pipeline behavior into Rust.
-- Application-level settings and the project registry belong in the platform
-  application-data directory. A vault is modified only after the user approves
-  the exact project-config/output operation.
-- Sidecar/network isolation from M9 remains unchanged: bind to loopback and do
-  not broaden webview/network permissions for onboarding convenience.
-- The installed application must remain usable offline for deterministic builds.
+- [x] Shared-core `ProjectConfigService`: inspect a config as
+      valid/missing/invalid with reviewed defaults, create atomically without
+      clobbering, reset invalid configuration only after explicit confirmation
+      and timestamped backup, and recheck the inspection digest immediately
+      before writing
+- [x] Defaults: `sourceRoot: "."`, `outputRoot: "./PDF"`,
+      `assetRoots: ["."]`, recursive Markdown inclusion plus safety
+      exclusions, Obsidian parsing, Letter paper, automatic pagination, manual
+      images, and disabled ComfyUI/AI
+- [x] Backward-compatible version-2 registry with linked/managed project kind,
+      display name, stable workspace ID, active project, and recent documents
+- [x] OS application config/data state for desktop registration and per-project
+      jobs/cache; linked vaults receive only reviewed config/output writes
+- [x] API: `GET /api/bootstrap`, `POST /api/projects/inspect`,
+      `POST /api/projects/configure`, `PATCH /api/app-state`,
+      `DELETE /api/projects/:id`, and `GET /api/jobs/:id/output`
+- [x] One document workspace: project/document browser, selected document,
+      primary Build action, collapsed options, progress, and verified PDF
+      preview. Batch, Folder Watch, Jobs, Settings, and Diagnostics move under
+      Advanced.
+- [x] Linked-vault first-run path: Welcome, Open Folder, config review/reset,
+      source/output choices, project/service diagnostics, and Ready. Packaged
+      runtime smoke diagnostics remain M10c.
 
 **Acceptance criteria**
 
-- On clean Windows and Linux VMs with no developer tools installed, a tester
-  can install/launch, complete first run, build the committed fixture (or an
-  equivalent independent vault) to a verified PDF, close/relaunch with state
-  preserved, and uninstall without using a terminal for application setup.
-- Repeat the test with spaces and non-ASCII characters in user/project paths.
-- The `.exe`, `.deb`, and `.AppImage` each start the same core build and job
-  flows; no platform package substitutes a reduced/mock pipeline.
-- CI does not publish a release if unit/integration tests, native compilation,
-  package creation, artifact presence, or checksum generation fails.
-- README installation instructions begin with downloadable artifacts; the
-  clean-clone/npm path remains clearly labeled for developers.
+- A missing config can be reviewed, created, registered, built, and previewed
+  without hand-authored JSON.
+- Digest mismatch prevents a changed config from being overwritten.
+- Invalid reset requires confirmation and preserves the original backup.
+- Version-1 registries still load, and desktop jobs/cache do not appear in a
+  linked source vault.
+- Folder Watch and the other advanced surfaces remain reachable without being
+  primary navigation.
+- Typecheck, lint, unit tests, and focused integration/UI coverage pass.
+
+**Non-goals:** managed single-file import/export (M10b), installer/release work
+(M10c), and ComfyUI/AI UI redesign.
+
+**Status:** `DONE`
+**Handoff notes:** Completed 2026-08-23. `ProjectConfigService` implements
+strict inspection, reviewed defaults, immediate digest recheck, symlink-safe
+paths, atomic no-clobber creation, and confirmed reset with a timestamped
+no-clobber backup. Registry v2 migrates v1 and stores active/recent state;
+desktop builds, batch, watches, jobs, and preview use per-project OS app-data
+state. The six M10a endpoints and simplified Documents/Advanced UI passed 48
+unit tests, 7 integration tests, and a rendered end-to-end build/preview against
+a temporary vault with spaces in its path. `cargo fmt --check` passed. Native
+Linux `cargo check` is unavailable on this host until the documented
+libdbus/GTK/WebKit development packages are installed with sudo; the exact
+evidence is in `reports/M10A_COMPLETION_REPORT.md`. The practical vault was not
+modified. Next: branch `feature/m10b-managed-import-export` from the completed
+M10a baseline.
+
+---
+
+## Milestone 10b — Managed single-file import and export
+
+**Goal:** support one deliberately selected Markdown file without treating its
+sibling directory as a project, then export the verified result from BrewVault.
+
+**Deliverables**
+
+- [ ] `ManagedWorkspaceService.importFile()`: create an isolated OS app-data
+      workspace, copy only the selected Markdown file, copy uniquely resolved
+      local assets referenced by Obsidian or standard Markdown image syntax,
+      and return visible unresolved/ambiguous/remote/unsupported warnings
+- [ ] Private `Source`/`Assets`/`PDF` config plus a versioned workspace manifest
+      with a one-entry `documents` array ready for later composition
+- [ ] `ExportService`: export only a completed verified job through a native
+      save destination; require explicit confirmation before overwriting
+- [ ] API: `POST /api/workspaces/import-file` and
+      `POST /api/jobs/:id/export`; reuse M10a's verified output endpoint
+- [ ] Managed removal choices: unregister while keeping workspace files, or
+      explicitly delete the isolated workspace. Linked removal never deletes
+      vault content.
+- [ ] Complete the first-run Open Markdown File branch.
+
+**Acceptance criteria**
+
+- Import copies only the selected Markdown file; its sibling Markdown remains
+  absent from the managed workspace.
+- Original source and assets remain byte-identical.
+- Obsidian and standard Markdown images resolve from the managed copy.
+- Image problems produce visible warnings rather than silent loss or a hard
+  import failure.
+- Existing export destinations are never overwritten without a second
+  confirmation.
+- Keep/delete removal behavior is independently verified.
+- Typecheck, lint, unit tests, and focused integration/UI coverage pass.
+
+**Non-goal:** ordered multi-document composition. The manifest avoids a later
+workspace migration, but M10b imports one document per workspace.
 
 **Status:** `NOT STARTED`
+**Handoff notes:** —
 
-**Handoff notes:** The product requirement and exact pickup instructions were
-recorded after M9 in `DEVELOPMENT_HANDOFF.md` and root `AGENTS.md`. M9's bundled
-Node/Playwright/Homebrewery sidecar is reusable and was already verified in
-Linux packages. The new work is first-run state/config orchestration, friendly
-startup recovery, native cold-machine UX verification, and durable release
-publication. Start with tests for first-run detection and atomic config creation.
+---
+
+## Milestone 10c — Installer packaging, release pipeline, and clean-machine verification
+
+**Goal:** deliver the actual download/install/use-without-a-terminal outcome
+after both onboarding paths are independently complete.
+
+**Deliverables**
+
+- [ ] Startup surface remains visible until the sidecar is ready; failures and
+      timeouts show Retry, Quit, and Copy Diagnostic Report
+- [ ] Packaged diagnostics for bundled Node, Homebrewery, Chromium launch,
+      minimal verified PDF smoke build, app-data writability, and project paths;
+      no npm/Git/Rust/Poppler remediation in the release UI
+- [ ] Windows release console suppression and NSIS offline WebView2 installer
+- [ ] Tag-triggered release matrix publishes Windows NSIS and Linux deb/AppImage
+      only. macOS may build only on manual dispatch as an internal Actions
+      artifact and must be rejected by the public release job.
+- [ ] Pre-release verification, native builds, artifact checks, version checks,
+      `SHA256SUMS.txt`, and unsigned `desktop-v0.1.0-preview.1` publication
+      behind the protected `preview-release` environment
+- [ ] Download-first end-user documentation, exact nvm/fnm `EBADENGINE`
+      recovery plus Docker alternative for contributors, config/workspace and
+      uninstall documentation, and M10 completion evidence
+
+**Acceptance criteria**
+
+- Clean Windows 10/11 x64, Debian/Ubuntu x86_64, and Fedora/Bazzite-compatible
+  machines with no developer tools complete offline first run, linked and
+  managed builds, preview/export, relaunch, and uninstall without a terminal.
+- Repeat with spaces and non-ASCII paths.
+- `.exe`, `.deb`, and `.AppImage` use the full core pipeline.
+- No failing verification/package/checksum job and no macOS artifact can reach
+  the public release.
+- Do not mark done until public artifacts, clean-machine evidence, pushed
+  `main`, and a clean worktree are recorded.
+
+**Non-goals:** signing, public macOS packaging, composition, or AI/web-image
+features.
+
+**Status:** `NOT STARTED`
+**Handoff notes:** —
 
 ---
 
@@ -841,6 +945,11 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       The AppImage stayed alive under Xvfb and spawned its bundled sidecar, and
       native bridge contracts compile, but folder-dialog, drag/drop, menu,
       notification, and tray interactions still need a human pass on each OS.
+- [ ] **Current host lacks native Tauri development headers.** Rust 1.98 and
+      rustfmt are installed and M10a formatting passes, but native `cargo check`
+      stops at missing `libdbus-1-dev`; the documented GTK/WebKit headers are
+      also absent. Their apt installation requires an interactive sudo password.
+      Re-run the baseline Cargo check after the host owner installs them.
 - [ ] **The registered practical vault is not yet a valid project.**
       `config/sources.local.json` records `TheBigVaultOfDnD`, but that external
       repository has no `.homebrew-pipeline/config.json`; the desktop/web UI
@@ -1172,3 +1281,26 @@ Windows/Linux acceptance tests.
 Any new entries added to "Open risks" above: none. The historical SSH problem
 is marked resolved because `origin/main` and local `main` were synchronized at
 authentication-check commit `2418736` and a fresh SSH push dry-run succeeded.
+
+### 2026-08-23 — Milestone 10a implementation
+Status change: `M10a: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: adopted the split M10 tracker, added the atomic and symlink-safe
+project-config service, registry v2 migration/state, OS config/app-data routing,
+the six M10a APIs, linked-vault onboarding, verification-gated PDF serving, and
+the simplified Documents/Advanced workspace. Folder Watch moved under Advanced
+with Batch, Jobs, Settings, and Diagnostics. Linked removal is unregister-only.
+What was verified (tests run, commands executed): Node 26.7/npm 11 typecheck,
+lint, formatting, 48 unit tests, and 7 integration tests passed. A production
+local browser run created configuration for an independent temporary vault with
+spaces in its path, built a real verified Homebrewery PDF, displayed the PDF in
+the preview, exercised Advanced, and checked the 540-pixel layout. Rust 1.98
+`cargo fmt --check` passed. Native Linux `cargo check` reached the missing
+`libdbus-1-dev` system dependency; the documented GTK/WebKit development
+packages are also absent and their installation requires interactive sudo.
+What's left / where to pick up: merge/tag/push M10a, then branch
+`feature/m10b-managed-import-export` from the completed baseline and implement
+one-file managed import, warning-preserving asset copying, verified atomic
+export, and keep/delete removal.
+Any new entries added to "Open risks" above: this host's missing native Tauri
+development headers; see `reports/M10A_COMPLETION_REPORT.md`. No practical-vault
+files were changed.

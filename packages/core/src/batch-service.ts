@@ -202,6 +202,7 @@ export interface BatchResult {
 }
 
 export interface BatchBuildOptions {
+  stateRoot?: string;
   imagePrompt?: string;
   imageSeed?: number;
   rewriteInstruction?: string;
@@ -228,7 +229,10 @@ export class BatchBuildService {
       );
     }
     const scan = await scanProjectDirectory(config, directory, this.scanHooks);
-    const cachePath = path.join(resolvePipelineStateRoot(config.projectRoot), "cache/index.json");
+    const stateRoot = options.stateRoot
+      ? path.resolve(options.stateRoot)
+      : resolvePipelineStateRoot(config.projectRoot);
+    const cachePath = path.join(stateRoot, "cache/index.json");
     const cache = await readCache(cachePath);
     const files: BatchFileResult[] = [];
 
@@ -245,6 +249,7 @@ export class BatchBuildService {
         }
         const result = await this.builder.build(sourcePath, outputPath, {
           identity: key,
+          stateRoot,
           ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
           ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
           ...(options.rewriteInstruction ? { rewriteInstruction: options.rewriteInstruction } : {}),

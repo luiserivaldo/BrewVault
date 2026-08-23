@@ -99,6 +99,7 @@ describe("M7 local web API", () => {
     expect(single.statusCode).toBe(200);
     expect(build).toHaveBeenCalledWith(path.join(projectRoot, "Notes/Guide.md"), undefined, {
       imageSeed: 42,
+      stateRoot: path.join(projectRoot, ".homebrew-pipeline"),
     });
 
     const batch = await app.inject({
@@ -107,7 +108,9 @@ describe("M7 local web API", () => {
       payload: { projectId: "fixture", directory: "Notes" },
     });
     expect(batch.statusCode).toBe(200);
-    expect(buildDirectory).toHaveBeenCalledWith(path.join(projectRoot, "Notes"), {});
+    expect(buildDirectory).toHaveBeenCalledWith(path.join(projectRoot, "Notes"), {
+      stateRoot: path.join(projectRoot, ".homebrew-pipeline"),
+    });
 
     const traversal = await app.inject({
       method: "POST",
@@ -177,7 +180,9 @@ describe("M7 local web API", () => {
       payload: { projectId: "fixture", directory: "Notes" },
     });
     expect(started.statusCode).toBe(200);
-    expect(start).toHaveBeenCalledWith("fixture", path.join(projectRoot, "Notes"));
+    expect(start).toHaveBeenCalledWith("fixture", path.join(projectRoot, "Notes"), {
+      stateRoot: path.join(projectRoot, ".homebrew-pipeline"),
+    });
     expect((await app.inject({ url: "/api/watch?project=fixture" })).json().watch.active).toBe(
       true,
     );
@@ -198,5 +203,121 @@ describe("M7 local web API", () => {
     expect(stop).toHaveBeenCalledWith("fixture");
     await app.close();
     expect(stopAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("M10a onboarding API", () => {
+  it("inspects, creates, registers, persists selection, and unregisters a linked project", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "brewvault-onboarding-api-"));
+    const projectRoot = path.join(root, "Unconfigured Vault");
+    await mkdir(projectRoot);
+    await writeFile(path.join(projectRoot, "Guide.md"), "# Guide\n");
+    const registry = new ProjectRegistry(
+      path.join(root, "config/sources.json"),
+      path.join(root, "app-data"),
+    );
+    const app = await createWebApp({ registry });
+
+    const initial = (await app.inject({ url: "/api/bootstrap" })).json();
+    expect(initial).toMatchObject({ onboardingRequired: true, projects: [] });
+
+    const inspected = (
+      await app.inject({
+        method: "POST",
+        url: "/api/projects/inspect",
+        payload: { root: projectRoot },
+      })
+    ).json().inspection;
+    expect(inspected).toMatchObject({ status: "missing", projectRoot });
+
+    const configured = await app.inject({
+      method: "POST",
+      url: "/api/projects/configure",
+      payload: {
+        id: "guide",
+        root: projectRoot,
+        displayName: "Guide Vault",
+        expectedDigest: inspected.digest,
+        action: "create",
+        config: inspected.suggestedConfig,
+        confirmed: true,
+      },
+    });
+    expect(configured.statusCode).toBe(201);
+    expect(configured.json().project).toMatchObject({ id: "guide", kind: "linked" });
+    expect((await app.inject({ url: "/api/bootstrap" })).json()).toMatchObject({
+      onboardingRequired: false,
+      state: { activeProjectId: "guide" },
+    });
+
+    const state = await app.inject({
+      method: "PATCH",
+      url: "/api/app-state",
+      payload: { activeProjectId: "guide", projectId: "guide", recentDocument: "Guide.md" },
+    });
+    expect(state.json().state.recentDocuments).toEqual([{ projectId: "guide", file: "Guide.md" }]);
+
+    expect(
+      (await app.inject({ method: "DELETE", url: "/api/projects/guide" })).json().project.id,
+    ).toBe("guide");
+    expect(await readFile(path.join(projectRoot, "Guide.md"), "utf8")).toBe("# Guide\n");
+    await app.close();
+  });
+
+  it("serves only a completed job output from its registered project state root", async () => {
+    const { root, projectRoot, registry } = await fixture();
+    const isolatedRegistry = new ProjectRegistry(
+      registry.registryPath,
+      path.join(root, "desktop-data"),
+    );
+    const resolved = await isolatedRegistry.resolve("fixture");
+    const id = "d".repeat(24);
+    const outputPath = path.join(projectRoot, "PDF/Guide.pdf");
+    await mkdir(path.dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, Buffer.from("%PDF-preview"));
+    const store = await JobStore.openOrCreate(resolved.stateRoot, {
+      id,
+      sourcePath: path.join(projectRoot, "Notes/Guide.md"),
+      sourceDisplayPath: "Notes/Guide.md",
+      sourceSha256: "e".repeat(64),
+      outputPath,
+    });
+    const incompleteManifest = await store.readManifest();
+    await store.writeManifest({ ...incompleteManifest, state: "complete" });
+    const app = await createWebApp({ registry: isolatedRegistry });
+
+    const unverified = await app.inject({
+      url: `/api/jobs/${id}/output?project=fixture`,
+    });
+    expect(unverified.statusCode).toBe(409);
+    expect(unverified.json().error).toBe("JOB_NOT_VERIFIED");
+
+    const timestamp = new Date().toISOString();
+    const verification = await store.writeArtifact(
+      "verification/result.json",
+      `${JSON.stringify({ valid: true })}\n`,
+    );
+    const outputPdf = await store.writeArtifact(
+      "candidate/candidate.pdf",
+      Buffer.from("%PDF-preview"),
+    );
+    const verifiedManifest = await store.readManifest();
+    await store.writeManifest({
+      ...verifiedManifest,
+      state: "complete",
+      stages: Object.fromEntries(
+        Object.keys(verifiedManifest.stages).map((stage) => [
+          stage,
+          { status: "completed", startedAt: timestamp, completedAt: timestamp },
+        ]),
+      ) as typeof verifiedManifest.stages,
+      artifacts: { verification, outputPdf },
+    });
+
+    const response = await app.inject({ url: `/api/jobs/${id}/output?project=fixture` });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("application/pdf");
+    expect(response.rawPayload).toEqual(Buffer.from("%PDF-preview"));
+    await app.close();
   });
 });
