@@ -88,5 +88,10 @@ The practical D&D vault was not modified.
 
 ## Commit and publication
 
-This section is finalized after the verified feature branch is merged to local
-`develop` and `main`, tagged `m10b-complete`, and the required push is attempted.
+Feature commit `8f69f5f` merged locally to `develop` (`f8a9d5d`) and `main`
+(`d7eef70`), and the annotated local tag `m10b-complete` was created. The
+required `git push origin develop main m10b-complete` attempt failed with
+`fatal: could not read Username for 'https://github.com': No such device or
+address`. No remote publication is claimed, and the feature branch is retained
+until a successful push. M10c was not started; work stopped at this milestone
+at the user's request pending a revised approach.

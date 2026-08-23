@@ -855,7 +855,7 @@ preview/export, and Advanced project controls passed 56 unit/API tests, all 8
 real-render integration tests, and a production browser import/build/preview/
 export run. Original source/assets stayed byte-identical and sibling Markdown
 was absent. Rust formatting passed. See `reports/M10B_COMPLETION_REPORT.md`.
-Next: branch `feature/m10c-installer-release` from the completed M10b baseline.
+M10c remains not started pending the user's revised product direction.
 
 ---
 
@@ -1341,9 +1341,14 @@ keep/delete actions. Direct inspection proved sibling Markdown absent and
 original source/assets byte-identical. The restricted integration attempt was
 denied temporary loopback binds; the unchanged suite passed 8/8 with the
 required permission.
-What's left / where to pick up: merge/tag/push M10b, then create
-`feature/m10c-installer-release` from the completed baseline. M10c owns startup
-recovery, packaged runtime diagnostics, Windows/Linux protected release gates,
-public artifacts, and clean-machine evidence.
+What's left / where to pick up: M10b is locally merged and tagged. Stop at this
+boundary and wait for the user's revised product direction; do not start M10c
+from the superseded plan.
 Any new entries added to "Open risks" above: none. The existing GitHub
 authentication and native Linux Tauri-header limitations remain recorded.
+Commit/push result: feature commit `8f69f5f` merged to local `develop` as
+`f8a9d5d` and local `main` as `d7eef70`; annotated tag `m10b-complete` points to
+the main merge. `git push origin develop main m10b-complete` failed with
+`fatal: could not read Username for 'https://github.com': No such device or
+address`. No remote publication is claimed. The feature branch is intentionally
+retained until publication succeeds.
