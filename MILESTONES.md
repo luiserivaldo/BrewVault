@@ -50,7 +50,7 @@ milestone that depends on work sequenced after it.
 |---|---|---|---|---|
 | 1 | 0 | Lean environment and repository | `DONE` | — |
 | 2 | 1 | Single-file Homebrewery render (vertical slice) | `DONE` | 0 |
-| 3 | 2 | Obsidian compatibility (AST) + manual/local images | `NOT STARTED` | 1 |
+| 3 | 2 | Obsidian compatibility (AST) + manual/local images | `DONE` | 1 |
 | 4 | 3 | Job engine and recovery | `NOT STARTED` | 1 |
 | 5 | 4 | Batch build and cache | `NOT STARTED` | 2, 3 |
 | 6 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 2, 3 |
@@ -248,35 +248,35 @@ already contain local image embeds; this milestone is the first point the
 pipeline is genuinely useful end-to-end without any generation dependency.
 
 **Deliverables — parsing**
-- [ ] `packages/markdown` built on `unified` + `remark-parse` + `remark-gfm`
+- [x] `packages/markdown` built on `unified` + `remark-parse` + `remark-gfm`
       + `unist-util-visit`, per spec §5.7 — **not** a regex-first
       implementation
-- [ ] Obsidian adapter (in `packages/markdown` or a sibling) implementing:
+- [x] Obsidian adapter (in `packages/markdown` or a sibling) implementing:
       `[[wikilinks]]`, `[[link|alias]]`, `![[image.png]]`, explicit `\page`,
       configured exclusions
-- [ ] Normalized Document IR per spec §6 (`HeadingNode | ParagraphNode |
+- [x] Normalized Document IR per spec §6 (`HeadingNode | ParagraphNode |
       ListNode | TableNode | ImageNode | CodeBlockNode | RawHtmlNode |
       PageBreakNode | HomebreweryBlockNode`)
-- [ ] Homebrewery serializer: IR → Homebrewery-flavored Markdown/HTML (kept
+- [x] Homebrewery serializer: IR → Homebrewery-flavored Markdown/HTML (kept
       separate from the parser, per spec §6's "both are adapters around
       [the IR]")
-- [ ] Project config file support: `.homebrew-pipeline/config.json` per
+- [x] Project config file support: `.homebrew-pipeline/config.json` per
       spec §7, including `sourceRoot`, `outputRoot`, `assetRoots`,
       `include`/`exclude` globs — validated with Zod, not trusted
       `JSON.parse()` output
-- [ ] Regression test: a wikilink-like string (`[[not a link]]`) inside a
+- [x] Regression test: a wikilink-like string (`[[not a link]]`) inside a
       fenced code block and inside inline code must NOT be treated as a
       link. This is the specific failure mode the AST approach exists to
       fix — write the test that would have caught it in the regex version.
 
 **Deliverables — images (pulled forward from the original M6 draft)**
-- [ ] `ImageProvider` interface (spec §15), introduced here rather than at
+- [x] `ImageProvider` interface (spec §15), introduced here rather than at
       ComfyUI time, so the interface is established before it has only one
       implementer
-- [ ] Manual/local `ImageProvider` implementation: validate supported
+- [x] Manual/local `ImageProvider` implementation: validate supported
       format, copy/install predictably, checksum, record source, return a
       canonical asset reference consumed by `ImageNode.resolvedPath`
-- [ ] `![[image.png]]` embeds resolve through the `ImageProvider` interface
+- [x] `![[image.png]]` embeds resolve through the `ImageProvider` interface
       (not a direct filesystem read baked into the parser) — this is what
       makes the ComfyUI provider in M6 a pure addition rather than a
       refactor
@@ -303,8 +303,18 @@ interface itself is new work.
 - `packages/markdown` has no dependency on `packages/renderer` (parser and
   renderer stay decoupled per the IR design)
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** `packages/markdown` uses unified/remark AST visitors and
+only applies bounded wikilink token recognition to AST text nodes, so inline
+and fenced code remain untouched. The manual provider indexes configured
+asset roots case-insensitively, validates file signatures, installs by
+checksum, and supplies canonical `/pipeline-assets/` references. The fixture
+build produced a visually verified two-page Letter PDF with a local SVG and
+an explicit `\\page`; the source hash was unchanged. A real practical-vault
+file (`Hongshan Weapons.md`) was also parsed read-only into 22 IR nodes,
+including headings, paragraphs, a table, a list, and one image.
+The Docker image was rebuilt with the new workspaces and reproduced the same
+two-page verified fixture build.
 
 ---
 
@@ -685,3 +695,22 @@ manual/local image resolution. Do not reuse a regex-first parser.
 Any new entries added to "Open risks" above: none. The renderer integration,
 engine-floor, MongoDB-independence, and Docker-parity risks were resolved in
 place.
+
+### 2026-08-23 — Milestone 2 implementation
+Status change: `M2: NOT STARTED -> DONE`
+What was done: added the unified/remark AST parser, normalized document IR,
+Homebrewery serializer, Zod-validated project configuration with include and
+exclude enforcement, the provider-neutral image boundary, and a manual/local
+provider with case-insensitive indexing, file-signature validation, SHA-256
+checksums, atomic installation, and canonical asset references. Extended the
+renderer asset server for installed project images and wired the CLI through
+the complete source → IR → provider → serializer → renderer path.
+What was verified (tests run, commands executed): `npm run typecheck`, eight
+unit tests, two integration tests, source hash before/after the Obsidian build,
+two-page Letter PDF verification, page rasterization and visual inspection,
+and a read-only parse of the practical vault's `Hongshan Weapons.md` into 22
+IR nodes. The inline-code and fenced-code `[[not a link]]` regression passes.
+The rebuilt Docker image also completed the two-page fixture build.
+What's left / where to pick up: Milestone 3 job manifests, locks, structured
+errors, restart/resume, source drift checks, and job inspection CLI commands.
+Any new entries added to "Open risks" above: none.

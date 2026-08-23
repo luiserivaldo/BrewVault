@@ -24,4 +24,11 @@ describe("Homebrewery dependency boundary", () => {
     }
     expect(violations).toEqual([]);
   });
+
+  it("keeps the Markdown parser independent from the renderer", async () => {
+    const files = await sourceFiles("packages/markdown");
+    for (const file of files) {
+      expect(await readFile(file, "utf8")).not.toContain("@homebrew-pipeline/renderer");
+    }
+  });
 });

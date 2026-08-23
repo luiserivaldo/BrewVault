@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "nodeTypes": [
+    "heading",
+    "paragraph",
+    "paragraph",
+    "codeBlock",
+    "image",
+    "pageBreak",
+    "heading",
+    "paragraph"
+  ],
+  "image": {
+    "sourceText": "clockwork-owl.svg",
+    "displayOptions": ["280"]
+  }
+}

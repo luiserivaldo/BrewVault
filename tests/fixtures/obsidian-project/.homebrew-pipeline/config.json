@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "sourceRoot": ".",
+  "outputRoot": "./PDF",
+  "assetRoots": ["./Images"],
+  "include": ["**/*.md"],
+  "exclude": [".git/**", ".obsidian/**", ".trash/**", ".homebrew-pipeline/**", "PDF/**"],
+  "markdown": { "obsidian": true },
+  "render": { "paper": "letter", "autoPaginate": false },
+  "images": { "provider": "manual" }
+}

@@ -5,6 +5,11 @@
     "outDir": "dist",
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
-  "references": [{ "path": "../../packages/renderer" }],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/markdown" },
+    { "path": "../../packages/images" },
+    { "path": "../../packages/renderer" }
+  ],
   "include": ["src/**/*.ts"]
 }

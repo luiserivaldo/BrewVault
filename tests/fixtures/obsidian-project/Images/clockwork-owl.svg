@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" role="img" aria-labelledby="title desc">
+  <title id="title">Clockwork owl</title>
+  <desc id="desc">A geometric brass owl used as a deterministic local image fixture.</desc>
+  <rect width="480" height="300" rx="24" fill="#eee5ce"/>
+  <g stroke="#58180d" stroke-width="10" fill="#c0ad6a">
+    <circle cx="240" cy="155" r="100"/>
+    <circle cx="195" cy="130" r="38" fill="#f8f3e4"/>
+    <circle cx="285" cy="130" r="38" fill="#f8f3e4"/>
+    <path d="M220 175 L240 205 L260 175 Z"/>
+    <path d="M160 90 L125 35 L205 70 Z"/>
+    <path d="M320 90 L355 35 L275 70 Z"/>
+  </g>
+  <g fill="#58180d">
+    <circle cx="195" cy="130" r="12"/>
+    <circle cx="285" cy="130" r="12"/>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 node_modules/
 **/dist/
 output/
+tmp/
 .env
 config/sources.local.json
 *.log

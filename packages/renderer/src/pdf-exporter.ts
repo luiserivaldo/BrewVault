@@ -8,6 +8,7 @@ import { homebreweryPaths } from "./homebrewery-renderer.js";
 export interface ExportPdfInput {
   html: string;
   outputPath: string;
+  assetRoot?: string;
 }
 
 const contentTypes: Record<string, string> = {
@@ -20,8 +21,14 @@ const contentTypes: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-function resolveAsset(urlPath: string) {
+function resolveAsset(urlPath: string, assetRoot?: string) {
   const decoded = decodeURIComponent(urlPath);
+  if (decoded.startsWith("/pipeline-assets/") && assetRoot) {
+    const candidate = path.resolve(assetRoot, decoded.slice("/pipeline-assets/".length));
+    const resolvedRoot = path.resolve(assetRoot);
+    if (candidate.startsWith(`${resolvedRoot}${path.sep}`)) return candidate;
+    return undefined;
+  }
   const relative = decoded.startsWith("/themes/")
     ? decoded.slice(1)
     : decoded.startsWith("/assets/")
@@ -43,7 +50,7 @@ export class PlaywrightPdfExporter {
         return;
       }
       const asset = request.url
-        ? resolveAsset(new URL(request.url, "http://localhost").pathname)
+        ? resolveAsset(new URL(request.url, "http://localhost").pathname, input.assetRoot)
         : undefined;
       if (!asset) {
         response.writeHead(404).end();

@@ -4,7 +4,7 @@ A deterministic, local-first pipeline for rendering Markdown through a pinned Ho
 
 ## Current milestone
 
-M0–M1 provide the repository/toolchain and a single-file vertical slice. Obsidian syntax, directory scanning, images, jobs, batch processing, caching, ComfyUI, and the web UI belong to later milestones.
+M0–M2 provide the repository/toolchain, a single-file vertical slice, AST-based Obsidian compatibility, project configuration, and deterministic local-image handling. Jobs, batch processing, caching, ComfyUI, and the web UI belong to later milestones.
 
 ## Commands
 
@@ -16,6 +16,8 @@ npm exec -- homebrew-pipeline build tests/fixtures/basic/example.md
 ```
 
 Generated PDFs are written beneath `output/` unless `--output` is supplied.
+
+Directories with `.homebrew-pipeline/config.json` are treated as projects. The build command validates include/exclude rules, normalizes Obsidian wikilinks and embeds through the document IR, and installs local assets without modifying source notes.
 
 ## Practical source vault
 

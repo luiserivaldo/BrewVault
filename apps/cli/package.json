@@ -7,6 +7,9 @@
     "homebrew-pipeline": "dist/index.js"
   },
   "dependencies": {
+    "@homebrew-pipeline/core": "0.1.0",
+    "@homebrew-pipeline/images": "0.1.0",
+    "@homebrew-pipeline/markdown": "0.1.0",
     "@homebrew-pipeline/renderer": "0.1.0",
     "commander": "15.0.0",
     "zod": "4.4.3"
