@@ -15,14 +15,17 @@ import {
 } from "@homebrew-pipeline/markdown";
 import {
   HomebreweryDocumentRenderer,
+  PlaywrightLayoutMeasurer,
   PlaywrightPdfExporter,
   PopplerPdfVerifier,
   type DocumentRenderer,
+  type LayoutMeasurer,
   type PdfVerifier,
   type VerificationResult,
 } from "@homebrew-pipeline/renderer";
 import { PipelineError } from "./errors.js";
 import { JobStore } from "./job-store.js";
+import { PaginationService } from "./pagination-service.js";
 import { assertSourceAllowed, findProjectConfig } from "./project-config.js";
 
 interface PdfExporter {
@@ -33,6 +36,7 @@ export interface BuildServiceDependencies {
   renderer?: DocumentRenderer;
   exporter?: PdfExporter;
   verifier?: PdfVerifier;
+  layoutMeasurer?: LayoutMeasurer;
 }
 
 export interface BuildResult {
@@ -75,11 +79,13 @@ export class BuildService {
   private readonly renderer: DocumentRenderer;
   private readonly exporter: PdfExporter;
   private readonly verifier: PdfVerifier;
+  private readonly layoutMeasurer: LayoutMeasurer;
 
   constructor(dependencies: BuildServiceDependencies = {}) {
     this.renderer = dependencies.renderer ?? new HomebreweryDocumentRenderer();
     this.exporter = dependencies.exporter ?? new PlaywrightPdfExporter();
     this.verifier = dependencies.verifier ?? new PopplerPdfVerifier();
+    this.layoutMeasurer = dependencies.layoutMeasurer ?? new PlaywrightLayoutMeasurer();
   }
 
   async build(
@@ -242,12 +248,57 @@ export class BuildService {
             : 0;
         if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
         const manifest = await store.readManifest();
-        const markdown = await readFile(
+        let markdown = await readFile(
           store.resolveArtifact(manifest.artifacts.candidateMarkdown!.relativePath),
           "utf8",
         );
-        const html = await this.renderer.render(markdown, { title: path.basename(sourcePath) });
-        return { candidateHtml: await store.writeArtifact("candidate/candidate.html", html) };
+        let html: string;
+        const artifacts: Record<string, Awaited<ReturnType<JobStore["writeArtifact"]>>> = {};
+        if (project?.render.autoPaginate) {
+          const document = parseJson<DocumentIr>(
+            await readFile(
+              store.resolveArtifact(manifest.artifacts.resolvedDocument!.relativePath),
+            ),
+          );
+          const pagination = await new PaginationService(
+            this.renderer,
+            this.layoutMeasurer,
+          ).paginate(document, {
+            title: path.basename(sourcePath),
+            assetRoot: store.resolveArtifact("art/assets"),
+            onPass: async (pass) => {
+              const prefix = `render/pass-${String(pass.pass).padStart(2, "0")}`;
+              artifacts[`paginationPass${pass.pass}Html`] = await store.writeArtifact(
+                `${prefix}/document.html`,
+                pass.html,
+              );
+              artifacts[`paginationPass${pass.pass}Measurement`] = await store.writeArtifact(
+                `${prefix}/measurement.json`,
+                `${JSON.stringify(pass.measurement, null, 2)}\n`,
+              );
+              for (const [index, preview] of pass.previews.entries()) {
+                artifacts[`paginationPass${pass.pass}Page${index + 1}`] = await store.writeArtifact(
+                  `${prefix}/page-${String(index + 1).padStart(2, "0")}.png`,
+                  preview,
+                );
+              }
+            },
+          });
+          markdown = pagination.markdown;
+          html = pagination.html;
+          artifacts.candidateMarkdown = await store.writeArtifact(
+            "candidate/candidate.md",
+            markdown,
+          );
+          artifacts.paginatedDocument = await store.writeArtifact(
+            "document/paginated.json",
+            `${JSON.stringify(pagination.document, null, 2)}\n`,
+          );
+        } else {
+          html = await this.renderer.render(markdown, { title: path.basename(sourcePath) });
+        }
+        artifacts.candidateHtml = await store.writeArtifact("candidate/candidate.html", html);
+        return artifacts;
       });
 
       await store.runStage("pdf", "PDF_EXPORT_FAILED", async () => {

@@ -14,3 +14,4 @@ export type {
 } from "./ir.js";
 export { parseObsidianMarkdown } from "./obsidian-parser.js";
 export { serializeHomebrewery } from "./homebrewery-serializer.js";
+export type { SerializeHomebreweryOptions } from "./homebrewery-serializer.js";

@@ -9,3 +9,10 @@ export { PlaywrightPdfExporter } from "./pdf-exporter.js";
 export type { ExportPdfInput } from "./pdf-exporter.js";
 export { PopplerPdfVerifier } from "./pdf-verifier.js";
 export type { PdfVerifier, VerificationResult, VerifyPdfInput } from "./pdf-verifier.js";
+export { PlaywrightLayoutMeasurer, layoutMeasurementSchema } from "./layout-measurer.js";
+export type {
+  LayoutMeasurement,
+  LayoutMeasurementResult,
+  LayoutMeasurer,
+  MeasureLayoutInput,
+} from "./layout-measurer.js";

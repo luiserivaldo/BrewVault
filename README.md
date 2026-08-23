@@ -78,6 +78,16 @@ already contain `.homebrew-pipeline/config.json`. Set
 change the local port. Browser requests cannot escape a project's configured
 source root.
 
+## Automatic pagination
+
+Set `render.autoPaginate` to `true` in a project's
+`.homebrew-pipeline/config.json` to enable deterministic Letter-page layout.
+The pipeline renders and measures top-level document blocks in isolated
+Chromium, inserts a break at the previous safe boundary, and repeats up to its
+fixed retry ceiling. Explicit `\page` markers are preserved. Source Markdown is
+never rewritten; the paginated IR, final candidate Markdown, per-pass geometry,
+HTML, and PNG page previews are retained inside the durable job directory.
+
 ## Docker
 
 Copy the example environment file and set `BREWVAULT_SOURCE` to an absolute
@@ -143,9 +153,10 @@ contract.
 
 ## Project status
 
-Milestones M0–M4.5, M6, and M7 are complete: repository/toolchain, deterministic
+Milestones M0–M7 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
 images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
-and the local web control panel. M5 automatic pagination is next in the agreed
-priority order. See `MILESTONES.md` for the authoritative tracker.
+the local web control panel, and automatic DOM-measured pagination. M8's
+optional bounded AI transforms are next in the agreed priority order. See
+`MILESTONES.md` for the authoritative tracker.

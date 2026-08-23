@@ -10,28 +10,43 @@ function serializeImage(node: ImageNode) {
   return `![${alt}](${node.resolvedPath})${style}`;
 }
 
-export function serializeHomebrewery(document: DocumentIr): string {
+export interface SerializeHomebreweryOptions {
+  blockMarkers?: boolean;
+}
+
+export function serializeHomebrewery(
+  document: DocumentIr,
+  options: SerializeHomebreweryOptions = {},
+): string {
   return document.children
-    .map((node) => {
+    .map((node, index) => {
+      let serialized: string;
       switch (node.type) {
         case "heading":
         case "paragraph":
         case "list":
         case "table":
-          return node.markdown;
+          serialized = node.markdown;
+          break;
         case "image":
-          return serializeImage(node);
+          serialized = serializeImage(node);
+          break;
         case "codeBlock": {
           const language = node.language ?? "";
           const meta = node.meta ? ` ${node.meta}` : "";
-          return `\`\`\`${language}${meta}\n${node.value}\n\`\`\``;
+          serialized = `\`\`\`${language}${meta}\n${node.value}\n\`\`\``;
+          break;
         }
         case "rawHtml":
         case "homebreweryBlock":
-          return node.value;
+          serialized = node.value;
+          break;
         case "pageBreak":
           return "\\page";
       }
+      return options.blockMarkers
+        ? `<div class="pipeline-block-marker" data-pipeline-block="${index}"></div>\n\n${serialized}`
+        : serialized;
     })
     .join("\n\n");
 }

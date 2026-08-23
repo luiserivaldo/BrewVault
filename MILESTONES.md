@@ -56,7 +56,7 @@ milestone that depends on work sequenced after it.
 | 6 | 4.5 | Onboarding and environment integrity | `DONE` | 4 |
 | 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `DONE` | 4.5 |
 | 8 | 7 | Functional local web UI — first usable product | `DONE` | 3, 4.5 |
-| 9 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
+| 9 | 5 | Automatic pagination (enhancement) | `DONE` | 1 |
 | 10 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `NOT STARTED` | 4.5, 6, 7 |
 
@@ -484,12 +484,12 @@ verified one-page Letter PDFs natively and in Docker.
 LLM (or a human) manually placing every `\page`.
 
 **Deliverables**
-- [ ] Post-render DOM measurement of block rectangles, overflow detection
-- [ ] Deterministic page-break insertion at a safe previous block boundary
-- [ ] Maximum pagination retry count (prevent infinite render loops)
-- [ ] Explicit user `\page` markers are always preserved and never
+- [x] Post-render DOM measurement of block rectangles, overflow detection
+- [x] Deterministic page-break insertion at a safe previous block boundary
+- [x] Maximum pagination retry count (prevent infinite render loops)
+- [x] Explicit user `\page` markers are always preserved and never
       overridden by automatic pagination
-- [ ] Page preview artifacts written to the job's `render/` directory
+- [x] Page preview artifacts written to the job's `render/` directory
 
 **Deferred within this milestone (per spec §13):** heading-orphan
 avoidance, table `keepTogether` semantics, statblock `keepTogether` — start
@@ -509,8 +509,17 @@ contributes nothing to the measurement/overflow logic itself.
   never-fits fixture — verify the max-retry ceiling is actually reached and
   reported, not silently ignored
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** With `render.autoPaginate` enabled, the serialized document
+receives temporary stable block markers, renders through the pinned
+Homebrewery adapter, and is measured in isolated Chromium. The first block
+outside the Letter page rectangle becomes the next deterministic break
+boundary; the document is rerendered until it fits or ten retries are
+exhausted. Existing IR page-break nodes are cloned and retained, while inserted
+breaks exist only in job artifacts/output and never alter source Markdown.
+Every pass writes HTML, geometry JSON, and a PNG for each page beneath
+`render/pass-NN/`. A shared loopback browser helper now serves both measurement
+and PDF export with the existing asset containment and network blocking.
 
 ---
 
@@ -927,3 +936,24 @@ responsive review; the in-app browser runtime exposed no available instance in
 this session.
 Any new entries added to "Open risks" above: M7 visual browser pass pending.
 GitHub SSH push remains unavailable and must be retried after this commit.
+
+### 2026-08-23 — Milestone 5 implementation
+Status change: `M5: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: added marker-backed DOM block measurement, deterministic
+previous-boundary page-break insertion, a ten-retry ceiling with typed failure,
+preservation of explicit source-positioned page breaks, paginated IR/candidate
+artifacts, and per-pass HTML/geometry/PNG previews. Refactored the loopback,
+asset-contained, network-blocked Chromium loader so measurement and PDF export
+share the same renderer boundary.
+What was verified (tests run, commands executed): typecheck, lint, 26 unit
+tests, seven integration tests, and Docker compilation. A 34-section fixture
+with no manual break converged in three passes to a verified three-page Letter
+PDF; all final preview PNGs were visually inspected. A manual break stayed at
+its original IR source position and produced exactly two pages. A pathological
+never-fits block reached three configured retries/four measurement passes and
+reported `PAGINATION_FAILED` with the ceiling. Source files remained unchanged.
+What's left / where to pick up: M8 optional bounded AI transforms, then M9
+desktop packaging. The explicitly deferred pagination refinements remain
+heading-orphan avoidance and table/statblock keep-together policies.
+Any new entries added to "Open risks" above: none. Live ComfyUI, M7 visual web
+review, and GitHub SSH push remain the recorded external limitations.

@@ -99,6 +99,7 @@ export class HomebreweryDocumentRenderer implements DocumentRenderer {
     html, body { margin: 0; padding: 0; background: white; }
     .page { break-after: page; page-break-after: always; }
     .page:last-child { break-after: auto; page-break-after: auto; }
+    .pipeline-block-marker { height: 0 !important; margin: 0 !important; padding: 0 !important; }
   </style>
 </head>
 <body>${renderedPages.join("\n")}</body>
