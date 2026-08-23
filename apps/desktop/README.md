@@ -26,3 +26,9 @@ therefore does not require a separately installed Node runtime.
 
 Release artifacts are built on native Linux, Windows, and macOS runners by
 `.github/workflows/desktop.yml`.
+
+Everything in this section is for developers. End users must receive a
+prebuilt `.exe`, `.deb`, `.AppImage`, or supported macOS bundle and must never
+run npm or install the source toolchain. The remaining release and first-run
+work is specified as M10 in the root `MILESTONES.md` and summarized in
+`DEVELOPMENT_HANDOFF.md`.

@@ -3,7 +3,21 @@
 A deterministic, local-first pipeline for rendering Markdown through a
 pinned Homebrewery checkout and exporting verified Letter PDFs.
 
-## Requirements
+## End-user installation
+
+The release target is a normal desktop install: download a Windows `.exe`, a
+Debian/Ubuntu `.deb`, or a general Linux `.AppImage`, then install or launch it
+without opening a terminal. Node, npm, Rust, Playwright, Poppler, Git, Docker,
+and this source repository are developer dependencies only and are bundled or
+otherwise absent from the end-user experience.
+
+That distribution and first-run experience is the next milestone (M10). The
+repository currently contains verified Linux packaging foundations and native
+build definitions, but it does not yet publish release-grade installers for
+general users. Do not direct nontechnical users to the development commands
+below as an installation method.
+
+## Developer requirements
 
 Use **Node >=26.4.0** and **npm >=10.8 <12**. The repository pins Node
 26.7.0 in `.node-version`. Git is required for the Homebrewery submodule,
@@ -16,7 +30,7 @@ On Debian/Ubuntu, install Poppler with:
 sudo apt-get install poppler-utils
 ```
 
-## Clean-clone setup
+## Developer clean-clone setup
 
 Run these commands from the repository root, in order:
 
@@ -194,7 +208,14 @@ Run `npm run desktop:build` for native installers. Linux produces deb and
 AppImage, Windows produces NSIS, and macOS produces app/dmg. The native GitHub
 Actions matrix builds each format on its own operating system; no cross-OS
 installer is claimed from a Linux host. Installer staging and Rust build output
-are ignored under `apps/desktop/src-tauri`.
+are ignored under `apps/desktop/src-tauri`. These npm commands are for
+developers building releases; end users must receive the already-packaged
+artifact.
+
+M10 will add the release-grade installation and first-run journey: versioned
+published artifacts with checksums, cold-machine verification, and an in-app
+wizard for choosing or safely configuring a vault. See
+`DEVELOPMENT_HANDOFF.md` for the exact pickup state.
 
 ## Project status
 
@@ -204,5 +225,6 @@ images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
 the local web control panel, automatic DOM-measured pagination, and explicitly
 enabled bounded text transforms, and native Tauri packaging around the unchanged
-core. See `MILESTONES.md` for the authoritative tracker and remaining external
-verification risks.
+core. M10 (release installers and guided first run) is `NOT STARTED`. See
+`MILESTONES.md` for the authoritative tracker and `DEVELOPMENT_HANDOFF.md` for
+developer/agent pickup instructions.

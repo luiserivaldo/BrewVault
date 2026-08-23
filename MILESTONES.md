@@ -59,6 +59,7 @@ milestone that depends on work sequenced after it.
 | 9 | 5 | Automatic pagination (enhancement) | `DONE` | 1 |
 | 10 | 8 | Optional AI transforms | `DONE` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `DONE` | 4.5, 6, 7 |
+| 12 | 10 | End-user installers and first-run wizard | `NOT STARTED` | 9 |
 
 **External QA correction:** M3 and M4 had drifted to `NOT STARTED` in this
 overview despite being complete in their sections and handoff log. The
@@ -699,7 +700,88 @@ release build produced and inspected a 400 MiB deb and 440 MiB AppImage. The deb
 contains the Node executable, sidecar module, compiled web service, and
 Playwright headless Chromium; the AppImage stayed running under Xvfb and its
 process tree confirmed the bundled sidecar child. Windows/macOS native jobs are
-defined but cannot execute until GitHub SSH/CI access is restored.
+defined but were not executed during M9. Git synchronization was later restored;
+M10 must run and verify the native workflow before publishing a release.
+
+---
+
+## Milestone 10 — End-user installers and first-run wizard
+
+**Goal:** turn M9's verified packaging foundation into a release a
+nontechnical user can download, install, launch, and configure without a
+terminal or developer toolchain.
+
+The npm/Rust commands remain valid for contributors, but they are explicitly
+not an end-user installation path. The released application must contain every
+runtime dependency it needs.
+
+**Required public artifacts**
+
+- [ ] Versioned Windows NSIS `.exe` installer built on a native Windows runner
+- [ ] Versioned Debian/Ubuntu `.deb` package built on a native Linux runner
+- [ ] Versioned general-Linux `.AppImage` built on a native Linux runner
+- [ ] SHA-256 checksum manifest published beside every artifact
+- [ ] Release notes state supported operating systems/architectures and whether
+      code signing is present; unsigned artifacts must never be described as
+      signed
+- [ ] Tagged release automation verifies the application before attaching the
+      artifacts to a GitHub Release, rather than leaving them as ephemeral CI
+      workspace output
+
+**First-run experience**
+
+- [ ] Normal install/launch opens BrewVault without a terminal window or any
+      request to install Node, npm, Rust, Playwright, Poppler, Git, or Docker
+- [ ] A guided wizard explains local-only operation, selects a vault through
+      the native picker, and detects whether project configuration exists
+- [ ] Existing `.homebrew-pipeline/config.json` is validated and summarized
+      before registration
+- [ ] An unconfigured vault can be configured through an explicit, reviewed
+      create step covering source root, output root, Markdown inclusion, and
+      automatic pagination; optional ComfyUI/AI setup remains skipped/off
+- [ ] Config writes reuse the core schema, are atomic, cannot escape the chosen
+      project, and never silently overwrite an existing file
+- [ ] Packaged-runtime diagnostics run inside the wizard; failures show a
+      friendly recovery screen and a copyable diagnostic report
+- [ ] Completion opens the existing application with the project selected;
+      relaunch remembers completion and the registered project through the OS
+      application config directory
+- [ ] Uninstall removes application-owned files as documented and does not
+      remove vault Markdown, project output, or project configuration
+
+**Architecture constraints**
+
+- The wizard must call shared core project/config services. Do not duplicate
+  the config schema in React or move pipeline behavior into Rust.
+- Application-level settings and the project registry belong in the platform
+  application-data directory. A vault is modified only after the user approves
+  the exact project-config/output operation.
+- Sidecar/network isolation from M9 remains unchanged: bind to loopback and do
+  not broaden webview/network permissions for onboarding convenience.
+- The installed application must remain usable offline for deterministic builds.
+
+**Acceptance criteria**
+
+- On clean Windows and Linux VMs with no developer tools installed, a tester
+  can install/launch, complete first run, build the committed fixture (or an
+  equivalent independent vault) to a verified PDF, close/relaunch with state
+  preserved, and uninstall without using a terminal for application setup.
+- Repeat the test with spaces and non-ASCII characters in user/project paths.
+- The `.exe`, `.deb`, and `.AppImage` each start the same core build and job
+  flows; no platform package substitutes a reduced/mock pipeline.
+- CI does not publish a release if unit/integration tests, native compilation,
+  package creation, artifact presence, or checksum generation fails.
+- README installation instructions begin with downloadable artifacts; the
+  clean-clone/npm path remains clearly labeled for developers.
+
+**Status:** `NOT STARTED`
+
+**Handoff notes:** The product requirement and exact pickup instructions were
+recorded after M9 in `DEVELOPMENT_HANDOFF.md` and root `AGENTS.md`. M9's bundled
+Node/Playwright/Homebrewery sidecar is reusable and was already verified in
+Linux packages. The new work is first-run state/config orchestration, friendly
+startup recovery, native cold-machine UX verification, and durable release
+publication. Start with tests for first-run detection and atomic config creation.
 
 ---
 
@@ -728,12 +810,11 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
 - [x] **Docker parity for the renderer.** [RESOLVED: Compose built the image,
       reported Chromium and Poppler present, and produced structurally
       equivalent output with an identical extracted-text SHA-256.]
-- [ ] **GitHub SSH push unavailable to Codex execution environment.**
-      `git push origin main` returned `Permission denied (publickey)` and no
-      SSH agent socket is visible. The post-M9 push of commit `e7f4197` failed
-      the same way; that code commit left local `main` five commits ahead of
-      `origin/main` with no remote-only commits. The documentation-only handoff
-      commit adds one more local commit. Retry once credentials are exposed.
+- [x] **GitHub SSH push unavailable to Codex execution environment.**
+      [RESOLVED: M9 pushes initially returned `Permission denied (publickey)`.
+      Authentication-check commit `2418736` later reached GitHub and synchronized
+      `main`; a 2026-08-23 `git push --dry-run origin main` from the current
+      development process also succeeded.]
 - [ ] **M7 visual browser pass pending.** The in-app browser runtime reported
       no available browser instances. Production HTML/assets, localhost API,
       navigation/page source, and real build flows were verified, but a
@@ -754,8 +835,8 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       being hidden as a packaging fix.
 - [ ] **M9 Windows/macOS artifacts have not executed in CI.** The native matrix
       uses Windows for NSIS, macOS for app/dmg, and Linux for deb/AppImage, but
-      GitHub SSH remains unavailable so only Linux was built locally. Run the
-      `Desktop installers` workflow when the commit reaches GitHub.
+      only Linux was built locally during M9. The repository is now synchronized;
+      run the `Desktop installers` workflow and inspect the artifacts in M10.
 - [ ] **M9 interactive native UI pass is limited to virtual-display launch.**
       The AppImage stayed alive under Xvfb and spawned its bundled sidecar, and
       native bridge contracts compile, but folder-dialog, drag/drop, menu,
@@ -1071,3 +1152,23 @@ immediate `git push origin main` attempt failed with GitHub
 of the last known `origin/main` and zero commits behind at that point. The
 subsequent documentation-only handoff commit and its final push retry add one
 local commit; the retry failed with the same SSH error.
+
+### 2026-08-23 — Milestone 10 definition and developer handoff
+Status change: `M10: absent -> NOT STARTED`
+What was done: translated the user requirement for a terminal-free release
+into a bounded milestone covering versioned `.exe`, `.deb`, and `.AppImage`
+artifacts, checksums/releases, a guided and safe first-run project flow,
+friendly startup recovery, and clean-machine acceptance. Added root agent
+instructions and a developer handoff with architecture invariants, exact pickup
+files, development commands, verification baseline, and known external state.
+Reframed the README so npm/Rust setup is explicitly developer-only.
+What was verified (tests run, commands executed): documentation formatting and
+repository consistency checks are required before the handoff commit. No
+product code was changed and M10 implementation was deliberately not started.
+What's left / where to pick up: implement M10 from tests outward, beginning
+with shared-core first-run detection and atomic project-config creation. Then
+build the wizard, recovery UX, tagged release publication, and cold-machine
+Windows/Linux acceptance tests.
+Any new entries added to "Open risks" above: none. The historical SSH problem
+is marked resolved because `origin/main` and local `main` were synchronized at
+authentication-check commit `2418736` and a fresh SSH push dry-run succeeded.
