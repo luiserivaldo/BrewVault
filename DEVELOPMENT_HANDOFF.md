@@ -1,7 +1,7 @@
 # BrewVault development handoff
 
 Updated: 2026-08-24
-Current product state: M0–M10b complete; M10c is next
+Current product state: M0–M10b complete; M10c not started pending revised direction
 
 ## Product direction
 
@@ -29,6 +29,13 @@ managed single-file import/export, and M10c for release delivery. Do not replace
 the core pipeline.
 
 ## First task for the next developer or agent
+
+Wait for the user's revised product direction. Do not start M10c from the
+superseded release plan merely because it remains in the tracker. Once the new
+direction is supplied, reconcile it with the M10c section and architecture
+invariants before implementation.
+
+If the revised direction retains M10c, inspect:
 
 Read the M10c section and branching strategy in `MILESTONES.md`, then inspect:
 
@@ -112,6 +119,10 @@ static-review substitutes.
   Obsidian image imports, visible image warnings, digest-checked atomic PDF
   export, and keep/delete managed removal. See
   `reports/M10B_COMPLETION_REPORT.md`.
+- M10b is committed and merged locally: feature `8f69f5f`, develop `f8a9d5d`,
+  main `d7eef70`, with local tag `m10b-complete`. The required HTTPS push again
+  failed because this process has no GitHub username/credential helper. Keep the
+  feature branch until publication succeeds.
 - M10a is committed and merged locally to `develop` and `main`, with local tag
   `m10a-complete`. The HTTPS push has no credential helper and the verified SSH
   fallback has no authorized key, so `origin/main` and `origin/develop` remain

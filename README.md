@@ -269,6 +269,7 @@ reproduced clean-clone onboarding, optional durable ComfyUI image generation,
 the local web control panel, automatic DOM-measured pagination, and explicitly
 enabled bounded text transforms, and native Tauri packaging around the unchanged
 core. M10a (project configuration and simplified workspace) and M10b (managed
-single-file import/export) are complete; M10c is next. See
+single-file import/export) are complete. M10c is not started and awaits the
+revised release direction. See
 `MILESTONES.md` for the authoritative tracker and `DEVELOPMENT_HANDOFF.md` for
 developer/agent pickup instructions.

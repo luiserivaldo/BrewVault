@@ -10,9 +10,9 @@ checked-in files—not prior chat history—as the source of truth.
 3. `STARTING_TECHNICAL_SPEC.md` for architecture and safety constraints.
 4. The package README nearest the code being changed.
 
-Do not redo M0–M10b. The next planned work is M10c: installer startup and
-recovery, packaged diagnostics, protected Windows/Linux release publication,
-and clean-machine verification. Public macOS packaging remains out of scope.
+Do not redo M0–M10b. M10c remains `NOT STARTED`; do not begin it until the user
+supplies the revised product direction that supersedes the current release
+approach.
 
 ## Non-negotiable architecture
 
