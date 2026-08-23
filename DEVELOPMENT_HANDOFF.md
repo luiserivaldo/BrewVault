@@ -104,6 +104,10 @@ static-review substitutes.
 - M10a added atomic project-config inspection/create/reset, registry v2,
   per-project desktop state roots, linked onboarding, the document workspace,
   and verification-gated PDF preview. See `reports/M10A_COMPLETION_REPORT.md`.
+- M10a is committed and merged locally to `develop` and `main`, with local tag
+  `m10a-complete`. The HTTPS push has no credential helper and the verified SSH
+  fallback has no authorized key, so `origin/main` and `origin/develop` remain
+  at `1127063` until repository authentication is restored.
 - This host was restored to Node 26.7/npm 11 and Rust 1.98. `cargo fmt --check`
   passes. Native Linux `cargo check` still requires the documented GTK/WebKit
   development packages; installing them requires an interactive sudo password.

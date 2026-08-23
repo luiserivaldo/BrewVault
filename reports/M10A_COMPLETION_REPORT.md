@@ -81,3 +81,11 @@ independent temporary vault named `Vault With Spaces`:
    column.
 
 The practical D&D vault was not modified.
+
+## Commit and publication
+
+Feature commit `b63a0d0` merged locally to `develop` (`22160d4`) and `main`
+(`d6d4df2`), and the annotated local tag `m10a-complete` was created. The push
+could not authenticate: the HTTPS remote exposed no credentials and a safe SSH
+fallback returned `Permission denied (publickey)`. Remote refs therefore remain
+at `1127063`; no publication is claimed.
