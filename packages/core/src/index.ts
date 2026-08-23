@@ -22,3 +22,5 @@ export {
   projectConfigSchema,
 } from "./project-config.js";
 export type { ProjectConfig, ResolvedProjectConfig } from "./project-config.js";
+export { ProjectRegistry, projectSourceSchema, sourceRegistrySchema } from "./project-registry.js";
+export type { ProjectSource, RegisteredProject } from "./project-registry.js";

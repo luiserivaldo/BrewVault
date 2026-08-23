@@ -5,6 +5,7 @@
     { "path": "packages/markdown" },
     { "path": "packages/images" },
     { "path": "packages/renderer" },
-    { "path": "apps/cli" }
+    { "path": "apps/cli" },
+    { "path": "apps/web" }
   ]
 }

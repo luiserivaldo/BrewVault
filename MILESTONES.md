@@ -55,7 +55,7 @@ milestone that depends on work sequenced after it.
 | 5 | 4 | Batch build and cache | `DONE` | 2, 3 |
 | 6 | 4.5 | Onboarding and environment integrity | `DONE` | 4 |
 | 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `DONE` | 4.5 |
-| 8 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4.5 |
+| 8 | 7 | Functional local web UI — first usable product | `DONE` | 3, 4.5 |
 | 9 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
 | 10 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `NOT STARTED` | 4.5, 6, 7 |
@@ -569,16 +569,16 @@ compatibility remains an explicitly tracked environmental check.
 **Goal:** a control panel, not a second implementation of the workflow.
 
 **Deliverables**
-- [ ] Fastify endpoints per spec §5.4 (`/api/projects`, `/api/files`,
+- [x] Fastify endpoints per spec §5.4 (`/api/projects`, `/api/files`,
       `/api/build`, `/api/build-directory`, `/api/jobs`, `/api/jobs/:id`,
       `/api/jobs/:id/log`), bound to `127.0.0.1` only
-- [ ] React control panel pages: Projects, Source browser, Build, Batch
+- [x] React control panel pages: Projects, Source browser, Build, Batch
       build, Jobs, Settings, Diagnostics (spec §5.5)
-- [ ] Docker volume-mount convention for exposing host project directories
+- [x] Docker volume-mount convention for exposing host project directories
       into the container (spec §18) — documented clearly for the user,
       since a browser folder picker cannot itself grant container
       filesystem access
-- [ ] UI calls the same `packages/core` services the CLI calls — no
+- [x] UI calls the same `packages/core` services the CLI calls — no
       workflow logic duplicated in the API layer or the React app
 
 **Reusable from prior scaffold:** none (no UI existed).
@@ -590,8 +590,17 @@ compatibility remains an explicitly tracked environmental check.
 - A batch build started from the web UI produces the identical job
   directory structure and manifest as the same build started from the CLI
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** Fastify defaults to `127.0.0.1` and validates every
+external query/body with Zod. Project registration/discovery lives in core;
+build, batch, job, and log routes delegate to the existing core services and
+durable stores. Vite produces a self-contained React control panel with all
+seven required pages and no external runtime assets. A parity integration test
+proves a web batch creates the normal eight-artifact complete manifest and that
+calling the same batch service directly afterward observes the same manifest
+and cache. The production server completed real single and batch PDFs against a
+temporary configured project; a repeat batch returned unchanged. The initial
+production start uncovered and fixed an emitted-entrypoint path mismatch.
 
 ---
 
@@ -690,6 +699,11 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       SSH agent socket is visible. Local `main` and `origin/main` currently
       resolve to the same commit, but remote reachability cannot be verified.
       Retry after each milestone and push once credentials are exposed.
+- [ ] **M7 visual browser pass pending.** The in-app browser runtime reported
+      no available browser instances. Production HTML/assets, localhost API,
+      navigation/page source, and real build flows were verified, but a
+      human-style visual/responsive inspection should be performed when a
+      browser surface is connected.
 
 ---
 
@@ -888,3 +902,28 @@ Any new entries added to "Open risks" above: live ComfyUI compatibility was
 narrowed to its remaining environmental check. GitHub SSH push is unavailable
 because this execution environment exposes neither a usable key nor SSH agent;
 retry after every milestone.
+
+### 2026-08-23 — Milestone 7 implementation
+Status change: `M7: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: added the loopback-only Fastify API, atomic core project
+registry, production Vite/React app, and the seven required control-panel pages.
+All build, batch, manifest, log, source-discovery, and project actions use the
+same core services and data structures as the CLI. Added strict request/path
+validation, responsive plain CSS, native and Docker mount documentation, and
+production start scripts.
+What was verified (tests run, commands executed): typecheck, lint, 24 unit
+tests, six integration tests, production TypeScript/Vite build, and a running
+production server on `127.0.0.1:4173`. Its live API discovered an independent
+temporary project, completed and verified a real one-page Letter PDF, completed
+a real batch, returned `unchanged` on repetition, and exposed the standard
+durable manifests. The parity test verified the eight standard artifact
+references and byte-identical manifest when the same batch service was called
+directly. The initial packaged start path failed, was corrected, and now has a
+regression test. `docker compose build app` completed a fresh dependency and
+Chromium install, full TypeScript compilation, and production Vite build.
+What's left / where to pick up: M5 automatic pagination is next in the agreed
+priority order. A connected browser should perform the deferred visual and
+responsive review; the in-app browser runtime exposed no available instance in
+this session.
+Any new entries added to "Open risks" above: M7 visual browser pass pending.
+GitHub SSH push remains unavailable and must be retried after this commit.

@@ -1,0 +1,71 @@
+export interface Project {
+  id: string;
+  root: string;
+  readOnly: boolean;
+  available: boolean;
+  configured: boolean;
+  error?: string;
+}
+
+export interface JobManifest {
+  id: string;
+  state: "pending" | "running" | "failed" | "complete";
+  source: { path: string };
+  outputPath: string;
+  updatedAt: string;
+  currentStage?: string;
+  error?: { code: string; message: string };
+  stages: Record<string, { status: string }>;
+}
+
+export interface JobSummary {
+  projectId: string;
+  manifest: JobManifest;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { "content-type": "application/json", ...init?.headers },
+  });
+  const body = (await response.json()) as T & { message?: string };
+  if (!response.ok) throw new Error(body.message ?? `Request failed with HTTP ${response.status}`);
+  return body;
+}
+
+export const api = {
+  health: () => request<Record<string, unknown>>("/api/health"),
+  projects: () => request<{ projects: Project[] }>("/api/projects"),
+  addProject: (project: { id: string; root: string; readOnly: boolean }) =>
+    request<{ project: Project }>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(project),
+    }),
+  files: (project: string) =>
+    request<{ files: string[] }>(`/api/files?project=${encodeURIComponent(project)}`),
+  build: (input: { projectId: string; file: string; imagePrompt?: string; imageSeed?: number }) =>
+    request<{ result: Record<string, unknown> }>("/api/build", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  buildDirectory: (input: {
+    projectId: string;
+    directory: string;
+    imagePrompt?: string;
+    imageSeed?: number;
+  }) =>
+    request<{ result: { counts: Record<string, number>; files: unknown[] } }>(
+      "/api/build-directory",
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  jobs: (project?: string) =>
+    request<{ jobs: JobSummary[] }>(
+      `/api/jobs${project ? `?project=${encodeURIComponent(project)}` : ""}`,
+    ),
+  job: (id: string, project: string) =>
+    request<{ projectId: string; manifest: JobManifest }>(
+      `/api/jobs/${id}?project=${encodeURIComponent(project)}`,
+    ),
+  log: (id: string, project: string) =>
+    request<{ log: string }>(`/api/jobs/${id}/log?project=${encodeURIComponent(project)}`),
+};

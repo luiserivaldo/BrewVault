@@ -52,6 +52,9 @@ npm exec -- homebrew-pipeline build-dir path/to/project
 # Inspect durable jobs (override state location when needed)
 npm exec -- homebrew-pipeline jobs --state-root .homebrew-pipeline
 npm exec -- homebrew-pipeline job <job-id> --state-root .homebrew-pipeline
+
+# Build and start the local web control panel
+npm run web
 ```
 
 A project is a directory containing `.homebrew-pipeline/config.json`.
@@ -59,6 +62,21 @@ Configuration controls source/output roots, include/exclude globs, local
 asset roots, Obsidian parsing, and render settings. Builds never modify
 source notes. Job manifests, locks, logs, artifacts, and cache entries live
 under `.homebrew-pipeline` or `PIPELINE_STATE_ROOT` when set.
+
+## Local web control panel
+
+Run `npm run web`, then open `http://127.0.0.1:4173`. The Fastify server is
+loopback-only by default and serves the production React bundle plus the local
+API. Its Projects, Source browser, Build, Batch build, Jobs, Settings, and
+Diagnostics pages are control surfaces over the same core project registry,
+build service, batch service, manifests, and logs used by the CLI.
+
+Projects are read from ignored `config/sources.local.json`. You can also
+register a mounted absolute project path from the Projects page; it must
+already contain `.homebrew-pipeline/config.json`. Set
+`PIPELINE_SOURCES_CONFIG` to keep the registry elsewhere, and set `PORT` to
+change the local port. Browser requests cannot escape a project's configured
+source root.
 
 ## Docker
 
@@ -78,6 +96,32 @@ The vault is mounted at the neutral container path `/projects/vault`.
 Mutable job/cache state and generated PDFs stay in the writable `output/`
 volume. The image includes Node, Playwright Chromium, and Poppler; ComfyUI is
 optional and remains external.
+
+For web-driven Docker use, every selectable host project must be mounted into
+the container first. A browser folder picker cannot grant the container new
+filesystem access. Give each project a stable container path and register that
+path—not its host path—in the web project registry:
+
+```yaml
+volumes:
+  - type: bind
+    source: /home/user/Documents/MyVault
+    target: /projects/MyVault
+    read_only: true
+  - type: bind
+    source: ./output/MyVault-PDF
+    target: /projects/MyVault/PDF
+  - type: bind
+    source: ./output/state
+    target: /app/output
+```
+
+The nested writable `PDF` mount must match that project's configured
+`outputRoot`; this preserves a read-only source mount while allowing web and
+batch builds to install PDFs. Keep `PIPELINE_STATE_ROOT` and, when the web
+server itself runs in the container, `PIPELINE_SOURCES_CONFIG`, on the writable
+`/app/output` mount. Additional project roots follow the same
+`/projects/<name>` convention.
 
 ## Practical development vault
 
@@ -99,9 +143,9 @@ contract.
 
 ## Project status
 
-Milestones M0–M4.5 and M6 are complete: repository/toolchain, deterministic
+Milestones M0–M4.5, M6, and M7 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
 images, durable recoverable jobs, cached batch builds, and independently
-reproduced clean-clone onboarding, plus optional durable ComfyUI image
-generation. M7's local web control panel is next. See `MILESTONES.md` for the
-authoritative tracker.
+reproduced clean-clone onboarding, optional durable ComfyUI image generation,
+and the local web control panel. M5 automatic pagination is next in the agreed
+priority order. See `MILESTONES.md` for the authoritative tracker.

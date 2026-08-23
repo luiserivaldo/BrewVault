@@ -9,9 +9,11 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && npm run build:client --workspace @homebrew-pipeline/web",
     "clean": "tsc -b --clean",
     "dev": "tsx apps/cli/src/index.ts",
+    "web": "npm run build --silent && node apps/web/dist/server/server/index.js",
+    "web:dev": "tsx apps/web/src/server/index.ts",
     "doctor": "npm run build --silent && node apps/cli/dist/index.js doctor",
     "lint": "eslint .",
     "format": "prettier --write .",
