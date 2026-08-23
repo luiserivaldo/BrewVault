@@ -21,7 +21,9 @@ describe("Obsidian and local-image vertical slice", () => {
     expect(result.verification.text).toContain("Keeper");
     expect(result.verification.text).toContain("Instructions");
     expect(after).toBe(before);
-    const installedAssets = await readdir(path.join(path.dirname(outputPath), "assets"));
+    const installedAssets = await readdir(
+      path.join(result.stateRoot, "jobs", result.jobId, "art/assets"),
+    );
     expect(installedAssets.some((name) => name.endsWith("clockwork-owl.svg"))).toBe(true);
   }, 60_000);
 });

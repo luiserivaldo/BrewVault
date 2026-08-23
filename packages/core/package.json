@@ -12,6 +12,9 @@
     }
   },
   "dependencies": {
+    "@homebrew-pipeline/images": "0.1.0",
+    "@homebrew-pipeline/markdown": "0.1.0",
+    "@homebrew-pipeline/renderer": "0.1.0",
     "minimatch": "10.2.6",
     "zod": "4.4.3"
   }

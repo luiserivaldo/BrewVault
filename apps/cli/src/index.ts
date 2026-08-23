@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import { PipelineError } from "@homebrew-pipeline/core";
 import { buildDocument } from "./commands/build.js";
 import { runDoctor } from "./commands/doctor.js";
+import { printJob, printJobs } from "./commands/jobs.js";
 
 const program = new Command()
   .name("homebrew-pipeline")
@@ -20,6 +22,23 @@ program
   });
 
 program
+  .command("jobs")
+  .description("List durable pipeline jobs")
+  .option("--state-root <directory>", "Pipeline state directory")
+  .action(async (options: { stateRoot?: string }) => {
+    await printJobs(options.stateRoot);
+  });
+
+program
+  .command("job")
+  .description("Show one job manifest")
+  .argument("<id>", "Job identifier")
+  .option("--state-root <directory>", "Pipeline state directory")
+  .action(async (id: string, options: { stateRoot?: string }) => {
+    await printJob(id, options.stateRoot);
+  });
+
+program
   .command("build")
   .description("Render one Markdown file to a verified Letter PDF")
   .argument("<file>", "Markdown source file")
@@ -33,6 +52,14 @@ program
   });
 
 program.parseAsync().catch((error: unknown) => {
+  if (error instanceof PipelineError) {
+    console.error(`ERROR [${error.code}]: ${error.message}`);
+    if (error.jobId) console.error(`Job: ${error.jobId}`);
+    if (error.stage) console.error(`Stage: ${error.stage}`);
+    if (error.logPath) console.error(`Log: ${error.logPath}`);
+    process.exitCode = 1;
+    return;
+  }
   const message = error instanceof Error ? error.message : String(error);
   console.error(`ERROR: ${message}`);
   process.exitCode = 1;

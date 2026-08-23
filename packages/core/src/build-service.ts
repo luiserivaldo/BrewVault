@@ -1,0 +1,239 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { ManualImageProvider, resolveDocumentImages } from "@homebrew-pipeline/images";
+import {
+  parseObsidianMarkdown,
+  serializeHomebrewery,
+  type DocumentIr,
+} from "@homebrew-pipeline/markdown";
+import {
+  HomebreweryDocumentRenderer,
+  PlaywrightPdfExporter,
+  PopplerPdfVerifier,
+  type DocumentRenderer,
+  type PdfVerifier,
+  type VerificationResult,
+} from "@homebrew-pipeline/renderer";
+import { PipelineError } from "./errors.js";
+import { JobStore } from "./job-store.js";
+import { assertSourceAllowed, findProjectConfig } from "./project-config.js";
+
+interface PdfExporter {
+  export(input: { html: string; outputPath: string; assetRoot?: string }): Promise<void>;
+}
+
+export interface BuildServiceDependencies {
+  renderer?: DocumentRenderer;
+  exporter?: PdfExporter;
+  verifier?: PdfVerifier;
+}
+
+export interface BuildResult {
+  jobId: string;
+  sourcePath: string;
+  outputPath: string;
+  verification: VerificationResult;
+  stateRoot: string;
+}
+
+function sha256(contents: string | Buffer) {
+  return createHash("sha256").update(contents).digest("hex");
+}
+
+async function atomicInstall(sourcePath: string, outputPath: string) {
+  await mkdir(path.dirname(outputPath), { recursive: true });
+  const temporary = `${outputPath}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporary, await readFile(sourcePath));
+  await rename(temporary, outputPath);
+}
+
+function parseJson<T>(contents: Buffer): T {
+  return JSON.parse(contents.toString("utf8")) as T;
+}
+
+export class BuildService {
+  private readonly renderer: DocumentRenderer;
+  private readonly exporter: PdfExporter;
+  private readonly verifier: PdfVerifier;
+
+  constructor(dependencies: BuildServiceDependencies = {}) {
+    this.renderer = dependencies.renderer ?? new HomebreweryDocumentRenderer();
+    this.exporter = dependencies.exporter ?? new PlaywrightPdfExporter();
+    this.verifier = dependencies.verifier ?? new PopplerPdfVerifier();
+  }
+
+  async build(sourceArgument: string, outputArgument?: string): Promise<BuildResult> {
+    const sourcePath = path.resolve(sourceArgument);
+    if (path.extname(sourcePath).toLowerCase() !== ".md") {
+      throw new PipelineError("SOURCE_NOT_FOUND", `Source must be a Markdown file: ${sourcePath}`, {
+        component: "build-service",
+      });
+    }
+
+    let source: Buffer;
+    try {
+      source = await readFile(sourcePath);
+    } catch (error) {
+      throw new PipelineError("SOURCE_NOT_FOUND", `Unable to read source: ${sourcePath}`, {
+        component: "build-service",
+        cause: error,
+      });
+    }
+
+    const project = await findProjectConfig(sourcePath);
+    let sourceRelative: string | undefined;
+    if (project) {
+      try {
+        sourceRelative = assertSourceAllowed(sourcePath, project);
+      } catch (error) {
+        throw new PipelineError(
+          "SOURCE_OUTSIDE_PROJECT",
+          error instanceof Error ? error.message : String(error),
+          { component: "build-service", cause: error },
+        );
+      }
+    }
+    const outputPath = outputArgument
+      ? path.resolve(outputArgument)
+      : project && sourceRelative
+        ? path.join(project.resolvedOutputRoot, sourceRelative.replace(/\.md$/i, ".pdf"))
+        : path.resolve("output", `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
+    const stateRoot = project
+      ? path.join(project.projectRoot, ".homebrew-pipeline")
+      : path.resolve(".homebrew-pipeline");
+    const sourceHash = sha256(source);
+    const existing = await JobStore.findResumable(stateRoot, sourcePath, outputPath);
+    const jobId = existing
+      ? path.basename(existing.jobRoot)
+      : sha256(`${sourcePath}\0${sourceHash}\0${outputPath}`).slice(0, 24);
+    const store =
+      existing ??
+      (await JobStore.openOrCreate(stateRoot, {
+        id: jobId,
+        sourcePath,
+        sourceDisplayPath: sourceRelative ?? path.basename(sourcePath),
+        sourceSha256: sourceHash,
+        outputPath,
+      }));
+
+    return store.withLock(async () => {
+      await store.assertSourceUnchanged();
+      await store.recordLog({ event: "job.started", jobId });
+
+      await store.runStage("snapshot", "SOURCE_NOT_FOUND", async () => ({
+        source: await store.writeArtifact("input/source.md", source),
+      }));
+
+      await store.runStage("parse", "MARKDOWN_PARSE_FAILED", async () => {
+        const document = parseObsidianMarkdown(source.toString("utf8"), sourcePath);
+        return {
+          normalizedDocument: await store.writeArtifact(
+            "document/normalized.json",
+            `${JSON.stringify(document, null, 2)}\n`,
+          ),
+        };
+      });
+
+      await store.runStage("assets", "ASSET_NOT_FOUND", async () => {
+        const manifest = await store.readManifest();
+        const document = parseJson<DocumentIr>(
+          await readFile(
+            store.resolveArtifact(manifest.artifacts.normalizedDocument!.relativePath),
+          ),
+        );
+        const assetRoot = store.resolveArtifact("art/assets");
+        const resolved = project?.markdown.obsidian
+          ? await resolveDocumentImages(document, new ManualImageProvider(), {
+              sourceFile: sourcePath,
+              projectRoot: project.projectRoot,
+              assetRoots: project.resolvedAssetRoots,
+              destinationRoot: assetRoot,
+            })
+          : document;
+        return {
+          resolvedDocument: await store.writeArtifact(
+            "document/resolved.json",
+            `${JSON.stringify(resolved, null, 2)}\n`,
+          ),
+        };
+      });
+
+      await store.runStage("serialize", "MARKDOWN_PARSE_FAILED", async () => {
+        const manifest = await store.readManifest();
+        const document = parseJson<DocumentIr>(
+          await readFile(store.resolveArtifact(manifest.artifacts.resolvedDocument!.relativePath)),
+        );
+        return {
+          candidateMarkdown: await store.writeArtifact(
+            "candidate/candidate.md",
+            serializeHomebrewery(document),
+          ),
+        };
+      });
+
+      await store.runStage("render", "HOMEBREWERY_RENDER_FAILED", async () => {
+        const delay =
+          process.env.NODE_ENV === "test"
+            ? Number(process.env.PIPELINE_TEST_RENDER_DELAY_MS ?? 0)
+            : 0;
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        const manifest = await store.readManifest();
+        const markdown = await readFile(
+          store.resolveArtifact(manifest.artifacts.candidateMarkdown!.relativePath),
+          "utf8",
+        );
+        const html = await this.renderer.render(markdown, { title: path.basename(sourcePath) });
+        return { candidateHtml: await store.writeArtifact("candidate/candidate.html", html) };
+      });
+
+      await store.runStage("pdf", "PDF_EXPORT_FAILED", async () => {
+        const manifest = await store.readManifest();
+        const html = await readFile(
+          store.resolveArtifact(manifest.artifacts.candidateHtml!.relativePath),
+          "utf8",
+        );
+        const pdfPath = store.resolveArtifact("candidate/candidate.pdf");
+        await mkdir(path.dirname(pdfPath), { recursive: true });
+        await this.exporter.export({
+          html,
+          outputPath: pdfPath,
+          assetRoot: store.resolveArtifact("art/assets"),
+        });
+        return { candidatePdf: await store.referenceArtifact("candidate/candidate.pdf") };
+      });
+
+      await store.runStage("verify", "PDF_VERIFY_FAILED", async () => {
+        const verification = await this.verifier.verify({
+          pdfPath: store.resolveArtifact("candidate/candidate.pdf"),
+          expectedPaper: "letter",
+        });
+        if (!verification.valid) {
+          throw new PipelineError(
+            "PDF_VERIFY_FAILED",
+            `PDF verification failed: ${verification.errors.join("; ")}`,
+            { jobId, component: "pdf-verifier", stage: "verify", logPath: store.logPath },
+          );
+        }
+        return {
+          verification: await store.writeArtifact(
+            "verification/result.json",
+            `${JSON.stringify(verification, null, 2)}\n`,
+          ),
+        };
+      });
+
+      await store.runStage("install", "INTERNAL_ERROR", async () => {
+        await atomicInstall(store.resolveArtifact("candidate/candidate.pdf"), outputPath);
+        return { outputPdf: await store.referenceArtifact("candidate/candidate.pdf") };
+      });
+      await store.markComplete();
+
+      const manifest = await store.readManifest();
+      const verification = parseJson<VerificationResult>(
+        await readFile(store.resolveArtifact(manifest.artifacts.verification!.relativePath)),
+      );
+      return { jobId, sourcePath, outputPath, verification, stateRoot };
+    });
+  }
+}

@@ -324,15 +324,15 @@ two-page verified fixture build.
 state, safely shared between CLI and (later) web UI processes.
 
 **Deliverables**
-- [ ] `packages/core` job manifest: schema, hashes, locks, logs,
+- [x] `packages/core` job manifest: schema, hashes, locks, logs,
       restart/resume, source-drift detection — per spec §8
-- [ ] **Exclusive job lock while mutating** (explicitly missing from the
+- [x] **Exclusive job lock while mutating** (explicitly missing from the
       prior scaffold — this matters once the web UI can touch the same job
       directory the CLI is using)
-- [ ] Zod schemas for the manifest and for every job-directory artifact
+- [x] Zod schemas for the manifest and for every job-directory artifact
       reference — reject malformed `manifest.json` with a clean validation
       error, not an unhandled parse exception
-- [ ] Structured error taxonomy per spec §22 (`SOURCE_NOT_FOUND`,
+- [x] Structured error taxonomy per spec §22 (`SOURCE_NOT_FOUND`,
       `SOURCE_OUTSIDE_PROJECT`, `ASSET_NOT_FOUND`, `MARKDOWN_PARSE_FAILED`,
       `HOMEBREWERY_RENDER_FAILED`, `PAGINATION_FAILED`, `PDF_EXPORT_FAILED`,
       `PDF_VERIFY_FAILED`, `COMFYUI_UNAVAILABLE`, `COMFYUI_TIMEOUT`,
@@ -350,7 +350,7 @@ state, safely shared between CLI and (later) web UI processes.
       carries a specific code; unexpected exceptions are wrapped rather
       than misclassified to satisfy the taxonomy, and rather than allowed
       to propagate as raw uncaught exceptions.
-- [ ] `homebrew-pipeline jobs` / `homebrew-pipeline job <id>` CLI commands
+- [x] `homebrew-pipeline jobs` / `homebrew-pipeline job <id>` CLI commands
 
 **Reusable from prior scaffold:** `manifest.js`'s core state-machine idea
 (atomic writes via tmp+rename, `record()` refusing out-of-order stage
@@ -368,8 +368,16 @@ replace ad-hoc `Error` messages with the coded taxonomy above.
 - A hand-corrupted `manifest.json` produces a Zod validation error naming
   the bad field, not a stack trace from `JSON.parse`
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** Builds now execute through eight manifest-backed stages
+(`snapshot` through `install`) with atomic artifact/manifest writes, JSONL
+logs, SHA-256 references, source-drift detection, and an exclusive lock that
+recovers only when its recorded local process is dead. A SIGKILL integration
+test terminates the CLI while `render` is recorded as running, then proves a
+fresh CLI process reclaims the stale lock, skips completed stages, reruns
+render, and completes from disk state alone. Lock contention returns
+`JOB_LOCKED`; corrupt manifests name the invalid Zod field. The `jobs` and
+`job <id>` commands expose durable state without mutating it.
 
 ---
 
@@ -713,4 +721,22 @@ IR nodes. The inline-code and fenced-code `[[not a link]]` regression passes.
 The rebuilt Docker image also completed the two-page fixture build.
 What's left / where to pick up: Milestone 3 job manifests, locks, structured
 errors, restart/resume, source drift checks, and job inspection CLI commands.
+Any new entries added to "Open risks" above: none.
+
+### 2026-08-23 — Milestone 3 implementation
+Status change: `M3: NOT STARTED -> DONE`
+What was done: replaced the direct in-memory CLI sequence with a durable
+eight-stage job service; added strict Zod manifest/artifact schemas, atomic
+writes, SHA-256 artifact references, JSONL stage logs, exclusive lock files
+with stale-process recovery, source-drift rejection, typed `PipelineError`
+codes, and read-only `jobs` / `job <id>` inspection commands.
+What was verified (tests run, commands executed): `npm run typecheck`,
+`npm run lint`, eleven unit tests, and three browser-backed integration tests.
+The recovery test starts a real CLI child, waits for manifest state
+`render/running`, sends SIGKILL, then launches a fresh CLI process. The final
+manifest is `complete`; snapshot started once and render started twice.
+Separate tests prove a second writer receives `JOB_LOCKED` and a corrupted
+`source.sha256` is reported by field name.
+What's left / where to pick up: Milestone 4 single-scan batch discovery,
+content/config/dependency cache keys, render skipping, and per-file summary.
 Any new entries added to "Open risks" above: none.
