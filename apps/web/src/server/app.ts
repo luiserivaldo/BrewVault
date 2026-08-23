@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { access, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,7 +6,9 @@ import fastifyStatic from "@fastify/static";
 import {
   BatchBuildService,
   BuildService,
+  ExportService,
   JobStore,
+  ManagedWorkspaceService,
   PipelineError,
   ProjectConfigService,
   ProjectRegistry,
@@ -67,6 +70,29 @@ const appStateBodySchema = z
   })
   .strict();
 const projectParamsSchema = z.object({ id: z.string().min(1) });
+const importFileBodySchema = z
+  .object({
+    sourcePath: z.string().min(1),
+    id: z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+      .optional(),
+    displayName: z.string().min(1).optional(),
+  })
+  .strict();
+const exportBodySchema = z
+  .object({
+    projectId: z.string().min(1),
+    destinationPath: z.string().min(1),
+    overwriteConfirmed: z.boolean(),
+  })
+  .strict();
+const removeProjectQuerySchema = z
+  .object({
+    mode: z.enum(["keep", "delete"]).optional(),
+    confirmed: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
 
 interface Builder {
   build(source: string, output?: string, options?: BuildOptions): Promise<BuildResult>;
@@ -82,6 +108,8 @@ export interface WebAppOptions {
   batchBuilder?: BatchBuilder;
   watchController?: FolderWatchController;
   configService?: ProjectConfigService;
+  managedWorkspaceService?: ManagedWorkspaceService;
+  exportService?: ExportService;
   clientRoot?: string;
   logger?: boolean;
 }
@@ -124,6 +152,10 @@ export async function createWebApp(options: WebAppOptions = {}) {
   const batchBuilder = options.batchBuilder ?? new BatchBuildService();
   const watchController = options.watchController ?? new FolderWatchService(batchBuilder);
   const configService = options.configService ?? new ProjectConfigService();
+  const managedWorkspaceService =
+    options.managedWorkspaceService ??
+    new ManagedWorkspaceService(registry.appDataRoot ?? path.resolve("output/app-data"));
+  const exportService = options.exportService ?? new ExportService();
 
   app.addHook("onClose", async () => watchController.stopAll());
 
@@ -222,13 +254,66 @@ export async function createWebApp(options: WebAppOptions = {}) {
     return reply.code(201).send({ project });
   });
 
+  app.post("/api/workspaces/import-file", async (request, reply) => {
+    const body = importFileBodySchema.parse(request.body);
+    const imported = await managedWorkspaceService.importFile({ sourcePath: body.sourcePath });
+    const id = body.id ?? `managed-${imported.workspaceId.slice(0, 8)}`;
+    try {
+      const project = await registry.add({
+        id,
+        root: imported.workspaceRoot,
+        readOnly: false,
+        kind: "managed",
+        displayName:
+          body.displayName ?? path.basename(body.sourcePath, path.extname(body.sourcePath)),
+        workspaceId: imported.workspaceId,
+      });
+      await registry.updateState({
+        activeProjectId: project.id,
+        projectId: project.id,
+        recentDocument: path.basename(imported.sourceFile),
+      });
+      return reply.code(201).send({ project, workspace: imported });
+    } catch (error) {
+      await managedWorkspaceService
+        .deleteWorkspace(imported.workspaceRoot, true)
+        .catch(() => undefined);
+      throw error;
+    }
+  });
+
   app.patch("/api/app-state", async (request) => ({
     state: await registry.updateState(appStateBodySchema.parse(request.body)),
   }));
 
   app.delete("/api/projects/:id", async (request) => {
     const { id } = projectParamsSchema.parse(request.params);
-    return { project: await registry.remove(id) };
+    const query = removeProjectQuerySchema.parse(request.query);
+    const source = (await registry.entries()).find((entry) => entry.id === id);
+    if (!source) throw new Error(`Unknown project: ${id}`);
+    if (source.kind === "linked") {
+      if (query.mode === "delete") {
+        throw new Error("Linked projects can only be unregistered; vault files are never deleted");
+      }
+      await watchController.stop(id);
+      return { project: await registry.remove(id), workspaceDisposition: "unregistered" };
+    }
+    if (!query.mode) throw new Error("Managed project removal requires a keep or delete choice");
+    if (query.confirmed !== "true") {
+      throw new Error(`Managed workspace ${query.mode} requires explicit confirmation`);
+    }
+    if (query.mode === "delete") await managedWorkspaceService.readManifest(source.root);
+    await watchController.stop(id);
+    const project = await registry.remove(id);
+    if (query.mode === "delete") {
+      try {
+        await managedWorkspaceService.deleteWorkspace(source.root, true);
+      } catch (error) {
+        await registry.add(source).catch(() => undefined);
+        throw error;
+      }
+    }
+    return { project, workspaceDisposition: query.mode === "delete" ? "deleted" : "kept" };
   });
 
   app.get("/api/files", async (request) => {
@@ -344,6 +429,19 @@ export async function createWebApp(options: WebAppOptions = {}) {
     throw new Error(`Unknown job: ${id}`);
   }
 
+  async function canonicalJobOutput(projectId: string, outputPathArgument: string) {
+    const { config } = await registry.resolve(projectId);
+    const outputPath = path.resolve(outputPathArgument);
+    const [canonicalOutputRoot, canonicalOutputPath] = await Promise.all([
+      realpath(config.resolvedOutputRoot),
+      realpath(outputPath),
+    ]);
+    if (!isWithin(canonicalOutputRoot, canonicalOutputPath)) {
+      throw new Error(`Job output is outside the configured output root: ${outputPath}`);
+    }
+    return canonicalOutputPath;
+  }
+
   app.get("/api/jobs/:id", async (request) => {
     const { id } = jobParamsSchema.parse(request.params);
     const query = z.object({ project: z.string().optional() }).parse(request.query);
@@ -383,20 +481,38 @@ export async function createWebApp(options: WebAppOptions = {}) {
         message: `Job ${id} has no completed PDF verification and install evidence`,
       });
     }
-    const { config } = await registry.resolve(job.projectId);
-    const outputPath = path.resolve(job.manifest.outputPath);
-    const [canonicalOutputRoot, canonicalOutputPath] = await Promise.all([
-      realpath(config.resolvedOutputRoot),
-      realpath(outputPath),
-    ]);
-    if (!isWithin(canonicalOutputRoot, canonicalOutputPath)) {
-      throw new Error(`Job output is outside the configured output root: ${outputPath}`);
+    const canonicalOutputPath = await canonicalJobOutput(job.projectId, job.manifest.outputPath);
+    const filename = path.basename(canonicalOutputPath);
+    const contents = await readFile(canonicalOutputPath);
+    if (
+      createHash("sha256").update(contents).digest("hex") !==
+      job.manifest.artifacts.outputPdf.sha256
+    ) {
+      return reply.code(409).send({
+        error: "JOB_OUTPUT_CHANGED",
+        message: `Verified output for job ${id} changed after completion`,
+      });
     }
-    const filename = path.basename(outputPath);
     return reply
       .type("application/pdf")
       .header("content-disposition", `inline; filename*=UTF-8''${encodeURIComponent(filename)}`)
-      .send(await readFile(canonicalOutputPath));
+      .send(contents);
+  });
+
+  app.post("/api/jobs/:id/export", async (request) => {
+    const { id } = jobParamsSchema.parse(request.params);
+    const body = exportBodySchema.parse(request.body);
+    const job = await findJob(id, body.projectId);
+    const canonicalOutputPath = await canonicalJobOutput(job.projectId, job.manifest.outputPath);
+    return {
+      projectId: job.projectId,
+      id,
+      result: await exportService.exportPdf({
+        job: { ...job.manifest, outputPath: canonicalOutputPath },
+        destinationPath: body.destinationPath,
+        overwriteConfirmed: body.overwriteConfirmed,
+      }),
+    };
   });
 
   const clientRoot = options.clientRoot ?? fileURLToPath(new URL("../../client/", import.meta.url));

@@ -4,11 +4,14 @@ import {
   type Bootstrap as BootstrapState,
   type FolderWatch,
   type JobSummary,
+  type ManagedWorkspaceWarning,
   type Project,
   type ProjectConfig,
   type ProjectInspection,
 } from "./api.js";
 import {
+  chooseMarkdownFile,
+  choosePdfDestination,
   chooseProjectFolder,
   isDesktopRuntime,
   listenForDesktopProjectPaths,
@@ -65,6 +68,7 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapState>();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingRoot, setOnboardingRoot] = useState("");
+  const [onboardingFile, setOnboardingFile] = useState("");
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
 
@@ -107,12 +111,19 @@ export function App() {
   const registerNativePath = useCallback(
     async (root: string) => {
       try {
+        if (/\.md$/i.test(root)) {
+          setOnboardingRoot("");
+          setOnboardingFile(root);
+          setShowOnboarding(true);
+          return;
+        }
         const existing = projects.find((project) => project.root === root);
         if (existing) {
           setProjectId(existing.id);
           setPage("workspace");
           return;
         }
+        setOnboardingFile("");
         setOnboardingRoot(root);
         setShowOnboarding(true);
       } catch (caught) {
@@ -143,11 +154,13 @@ export function App() {
     return (
       <OnboardingWizard
         initialRoot={onboardingRoot}
+        initialFile={onboardingFile}
         canCancel={Boolean(bootstrap && !bootstrap.onboardingRequired)}
         onCancel={() => setShowOnboarding(false)}
         onComplete={async (id) => {
           setShowOnboarding(false);
           setOnboardingRoot("");
+          setOnboardingFile("");
           setProjectId(id);
           await refreshProjects();
           setNotice(`BrewVault is ready with ${id}`);
@@ -208,6 +221,7 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setOnboardingRoot("");
+                  setOnboardingFile("");
                   setShowOnboarding(true);
                 }}
               >
@@ -259,10 +273,19 @@ export function App() {
                 </div>
               </div>
               {preview ? (
-                <iframe
-                  title="Verified PDF preview"
-                  src={api.outputUrl(preview.jobId, preview.projectId)}
-                />
+                <>
+                  <ExportPdf
+                    jobId={preview.jobId}
+                    projectId={preview.projectId}
+                    suggestedName={`${selectedFile.replace(/\.md$/i, "") || "BrewVault"}.pdf`}
+                    setNotice={setNotice}
+                    setError={setError}
+                  />
+                  <iframe
+                    title="Verified PDF preview"
+                    src={api.outputUrl(preview.jobId, preview.projectId)}
+                  />
+                </>
               ) : (
                 <Empty>Build a document to preview its verified PDF here.</Empty>
               )}
@@ -279,11 +302,92 @@ export function App() {
             onRefreshProjects={refreshProjects}
             onAddProject={() => {
               setOnboardingRoot("");
+              setOnboardingFile("");
               setShowOnboarding(true);
             }}
           />
         )}
       </main>
+    </div>
+  );
+}
+
+function ExportPdf({
+  jobId,
+  projectId,
+  suggestedName,
+  setNotice,
+  setError,
+}: {
+  jobId: string;
+  projectId: string;
+  suggestedName: string;
+  setNotice: (value?: string) => void;
+  setError: (value?: string) => void;
+}) {
+  const [destination, setDestination] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function exportTo(destinationPath: string, overwriteConfirmed = false) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const response = await api.exportJob(jobId, {
+        projectId,
+        destinationPath,
+        overwriteConfirmed,
+      });
+      if (response.result.status === "confirmation-required") {
+        if (
+          window.confirm(
+            `A file already exists at ${response.result.destinationPath}. Replace it with this verified PDF?`,
+          )
+        ) {
+          await exportTo(response.result.destinationPath, true);
+        }
+        return;
+      }
+      setNotice(`Exported verified PDF to ${response.result.destinationPath}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="export-controls">
+      {isDesktopRuntime() ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void choosePdfDestination(suggestedName).then((selected) => {
+              if (typeof selected === "string") void exportTo(selected);
+            })
+          }
+        >
+          {busy ? "Exporting…" : "Export verified PDF…"}
+        </button>
+      ) : (
+        <>
+          <label>
+            Absolute PDF export path
+            <input
+              value={destination}
+              onChange={(event) => setDestination(event.target.value)}
+              placeholder={`/output/${suggestedName}`}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !destination}
+            onClick={() => void exportTo(destination)}
+          >
+            {busy ? "Exporting…" : "Export verified PDF"}
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -300,19 +404,22 @@ function projectIdFor(root: string) {
 
 function OnboardingWizard({
   initialRoot,
+  initialFile,
   canCancel,
   onCancel,
   onComplete,
 }: {
   initialRoot: string;
+  initialFile: string;
   canCancel: boolean;
   onCancel: () => void;
   onComplete: (id: string) => Promise<void>;
 }) {
   const [step, setStep] = useState<"welcome" | "select" | "review" | "diagnostics" | "ready">(
-    initialRoot ? "select" : "welcome",
+    initialRoot || initialFile ? "select" : "welcome",
   );
   const [root, setRoot] = useState(initialRoot);
+  const [managedFile, setManagedFile] = useState(initialFile);
   const [id, setId] = useState(initialRoot ? projectIdFor(initialRoot) : "");
   const [displayName, setDisplayName] = useState(
     initialRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? "",
@@ -324,6 +431,7 @@ function OnboardingWizard({
   const [error, setError] = useState<string>();
   const [diagnostics, setDiagnostics] = useState<Record<string, unknown>>();
   const [createdId, setCreatedId] = useState("");
+  const [managedWarnings, setManagedWarnings] = useState<ManagedWorkspaceWarning[]>([]);
 
   async function inspect(selectedRoot = root) {
     setBusy(true);
@@ -347,6 +455,32 @@ function OnboardingWizard({
   async function chooseFolder() {
     const selected = await chooseProjectFolder();
     if (typeof selected === "string") await inspect(selected);
+  }
+
+  async function chooseFile() {
+    const selected = await chooseMarkdownFile();
+    if (typeof selected === "string") {
+      setManagedFile(selected);
+      setStep("select");
+    }
+  }
+
+  async function importFile() {
+    if (!managedFile) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const imported = await api.importManagedFile({ sourcePath: managedFile });
+      setCreatedId(imported.project.id);
+      setManagedWarnings(imported.workspace.manifest.warnings);
+      const next = await api.bootstrap();
+      setDiagnostics(next.diagnostics);
+      setStep("diagnostics");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function configure() {
@@ -409,6 +543,12 @@ function OnboardingWizard({
             </p>
             <div className="button-row">
               <button onClick={() => setStep("select")}>Choose a vault</button>
+              <button
+                className="secondary"
+                onClick={() => (isDesktopRuntime() ? void chooseFile() : setStep("select"))}
+              >
+                Open one Markdown file
+              </button>
               {canCancel && (
                 <button className="secondary" onClick={onCancel}>
                   Cancel
@@ -420,7 +560,7 @@ function OnboardingWizard({
         {step === "select" && (
           <div className="onboarding-copy">
             <p className="eyebrow">Open a project</p>
-            <h1>Choose the folder that contains your Markdown.</h1>
+            <h1>Link a vault or import one Markdown file.</h1>
             <p>
               BrewVault will inspect the folder first. It will not create configuration or output
               until you review and confirm the next step.
@@ -458,9 +598,44 @@ function OnboardingWizard({
                 </button>
               </div>
             )}
-            <div className="callout disabled-option">
+            <div className="callout managed-option">
               <strong>Open one Markdown file</strong>
-              <p>Managed single-file workspaces arrive in M10b.</p>
+              <p>
+                BrewVault copies only the selected file and uniquely resolved local images into a
+                private app-data workspace. Sibling Markdown is never imported.
+              </p>
+              {isDesktopRuntime() ? (
+                <div className="stack">
+                  {managedFile && (
+                    <p>
+                      Selected file: <code>{managedFile}</code>
+                    </p>
+                  )}
+                  <div className="button-row">
+                    <button className="secondary" disabled={busy} onClick={() => void chooseFile()}>
+                      {managedFile ? "Choose a different file…" : "Choose Markdown file…"}
+                    </button>
+                    {managedFile && (
+                      <button disabled={busy} onClick={() => void importFile()}>
+                        {busy ? "Importing…" : "Import this file"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="form-grid">
+                  <label className="span-2">
+                    Absolute Markdown file path
+                    <input
+                      value={managedFile}
+                      onChange={(event) => setManagedFile(event.target.value)}
+                    />
+                  </label>
+                  <button disabled={busy || !managedFile} onClick={() => void importFile()}>
+                    {busy ? "Importing…" : "Import one file"}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -584,6 +759,16 @@ function OnboardingWizard({
                 </article>
               ))}
             </div>
+            {managedWarnings.length > 0 && (
+              <div className="warning-list">
+                <strong>Imported with {managedWarnings.length} image warning(s)</strong>
+                {managedWarnings.map((warning) => (
+                  <p key={`${warning.code}-${warning.reference}`}>
+                    <code>{warning.reference}</code> — {warning.message}
+                  </p>
+                ))}
+              </div>
+            )}
             <p>
               Bundled runtime and installer smoke checks are part of M10c and are intentionally
               separate from these project checks.
@@ -715,17 +900,25 @@ function Projects({
       setAdding(false);
     }
   }
-  async function remove(project: Project) {
-    const verb = project.kind === "linked" ? "unregister" : "remove";
-    if (!window.confirm(`Do you want to ${verb} ${project.displayName ?? project.id}?`)) return;
+  async function remove(project: Project, mode?: "keep" | "delete") {
+    const label = project.displayName ?? project.id;
+    const prompt =
+      project.kind === "linked"
+        ? `Unregister ${label}? Its vault files and generated PDFs will not be changed.`
+        : mode === "delete"
+          ? `Permanently delete the private managed workspace for ${label}? The original imported file and images will not be changed.`
+          : `Unregister ${label} but keep its private managed workspace files?`;
+    if (!window.confirm(prompt)) return;
     setError(undefined);
     try {
-      await api.removeProject(project.id);
+      const result = await api.removeProject(project.id, mode, true);
       await onRefresh();
       setNotice(
         project.kind === "linked"
-          ? `Unregistered ${project.displayName ?? project.id}; its files were not changed.`
-          : `Removed ${project.displayName ?? project.id}`,
+          ? `Unregistered ${label}; its files were not changed.`
+          : result.workspaceDisposition === "deleted"
+            ? `Deleted the private workspace for ${label}; its original files were not changed.`
+            : `Unregistered ${label} and kept its private workspace files.`,
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -759,9 +952,11 @@ function Projects({
             <code>{project.root}</code>
             <p>
               {project.error ??
-                (project.readOnly
-                  ? "Read-only source; output stays in configured writable storage."
-                  : "Writable source registered.")}
+                (project.kind === "managed"
+                  ? "Private managed copy; the originally selected file remains unchanged."
+                  : project.readOnly
+                    ? "Read-only source; output stays in configured writable storage."
+                    : "Writable source registered.")}
             </p>
             <div className="button-row">
               <button
@@ -770,9 +965,20 @@ function Projects({
               >
                 Browse sources
               </button>
-              <button className="secondary" onClick={() => void remove(project)}>
-                {project.kind === "linked" ? "Unregister" : "Remove"}
-              </button>
+              {project.kind === "linked" ? (
+                <button className="secondary" onClick={() => void remove(project)}>
+                  Unregister
+                </button>
+              ) : (
+                <>
+                  <button className="secondary" onClick={() => void remove(project, "keep")}>
+                    Keep workspace
+                  </button>
+                  <button className="danger" onClick={() => void remove(project, "delete")}>
+                    Delete workspace
+                  </button>
+                </>
+              )}
             </div>
           </article>
         ))}
