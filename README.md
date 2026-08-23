@@ -11,11 +11,13 @@ without opening a terminal. Node, npm, Rust, Playwright, Poppler, Git, Docker,
 and this source repository are developer dependencies only and are bundled or
 otherwise absent from the end-user experience.
 
-That distribution and first-run experience is the next milestone (M10). The
-repository currently contains verified Linux packaging foundations and native
-build definitions, but it does not yet publish release-grade installers for
-general users. Do not direct nontechnical users to the development commands
-below as an installation method.
+That work is split into M10a (linked-vault configuration and a simpler document
+workspace), M10b (managed single-file import/export), and M10c (published
+installers and clean-machine release verification). M10a is complete. The
+repository contains verified Linux packaging foundations and native build
+definitions, but it does not yet publish release-grade installers for general
+users. Do not direct nontechnical users to the development commands below as an
+installation method.
 
 ## Developer requirements
 
@@ -76,25 +78,51 @@ npm run web
 ```
 
 A project is a directory containing `.homebrew-pipeline/config.json`.
-Configuration controls source/output roots, include/exclude globs, local
-asset roots, Obsidian parsing, and render settings. Builds never modify
-source notes. Job manifests, locks, logs, artifacts, and cache entries live
-under `.homebrew-pipeline` or `PIPELINE_STATE_ROOT` when set.
+Configuration controls source/output roots, include/exclude globs, local asset
+roots, Obsidian parsing, and render settings. Builds never modify source notes.
+CLI jobs and cache use `.homebrew-pipeline` or `PIPELINE_STATE_ROOT` when set;
+the desktop app instead keeps registry state under its OS config directory and
+per-project jobs/cache under OS app data.
+
+The linked-vault wizard can inspect an existing config or create these reviewed
+local defaults without hand-authoring JSON:
+
+```json
+{
+  "version": 1,
+  "sourceRoot": ".",
+  "outputRoot": "./PDF",
+  "assetRoots": ["."],
+  "include": ["**/*.md"],
+  "exclude": [".git/**", ".obsidian/**", ".trash/**", ".homebrew-pipeline/**", "PDF/**"],
+  "markdown": { "obsidian": true },
+  "render": { "paper": "letter", "autoPaginate": true },
+  "images": { "provider": "manual" },
+  "ai": { "provider": "none" }
+}
+```
+
+Creation requires review and confirmation, refuses to clobber a config that
+appeared or changed after inspection, and rejects configured paths that escape
+the selected vault. Resetting invalid JSON is a separate confirmed action that
+first preserves a timestamped backup beside the config.
 
 ## Local web control panel
 
 Run `npm run web`, then open `http://127.0.0.1:4173`. The Fastify server is
 loopback-only by default and serves the production React bundle plus the local
-API. Its Projects, Source browser, Build, Batch build, Folder watch, Jobs,
-Settings, and Diagnostics pages are control surfaces over the same core project
-registry, build service, batch service, manifests, and logs used by the CLI.
+API. The primary Documents workspace combines the project/document browser,
+selected-document Build action, collapsed optional settings, progress, and a
+verification-gated PDF preview. Advanced contains project management, Batch
+build, Folder Watch, Jobs, Settings, and Diagnostics. These remain control
+surfaces over the same core services, manifests, and logs used by the CLI.
 
-Projects are read from ignored `config/sources.local.json`. You can also
-register a mounted absolute project path from the Projects page; it must
-already contain `.homebrew-pipeline/config.json`. Set
-`PIPELINE_SOURCES_CONFIG` to keep the registry elsewhere, and set `PORT` to
-change the local port. Browser requests cannot escape a project's configured
-source root.
+Projects are read from ignored `config/sources.local.json`. On first run, enter
+a mounted or absolute folder path; BrewVault inspects it before offering to use,
+create, or explicitly back up and reset its configuration. Set
+`PIPELINE_SOURCES_CONFIG` to keep the development registry elsewhere, and set
+`PORT` to change the local port. Browser requests cannot escape a project's
+configured source/output roots.
 
 ## Automatic pagination
 
@@ -158,9 +186,9 @@ This checkout can register a local practical vault through ignored
 are development conveniences, not part of the shared application contract.
 Any compatible external vault can be used.
 
-Registration does not invent project configuration. A practical vault still
-needs its own `.homebrew-pipeline/config.json` before BrewVault marks it ready;
-the UI reports the missing contract without modifying that external repository.
+The linked-vault wizard now supplies the missing configuration contract. It
+shows the exact config/output policy and writes only after confirmation; merely
+inspecting or registering an already-valid vault does not modify source files.
 
 ## Optional ComfyUI images
 
@@ -205,16 +233,17 @@ npm run desktop:dev
 ```
 
 Run `npm run desktop:build` for native installers. Linux produces deb and
-AppImage, Windows produces NSIS, and macOS produces app/dmg. The native GitHub
-Actions matrix builds each format on its own operating system; no cross-OS
-installer is claimed from a Linux host. Installer staging and Rust build output
-are ignored under `apps/desktop/src-tauri`. These npm commands are for
-developers building releases; end users must receive the already-packaged
-artifact.
+AppImage, Windows produces NSIS, and the existing M9 workflow can build macOS
+app/dmg. M10c will restrict tag-triggered publication to Windows/Linux; macOS
+may remain a manual internal Actions artifact but cannot enter the public
+release job. No cross-OS installer is claimed from a Linux host. Installer
+staging and Rust build output are ignored under `apps/desktop/src-tauri`.
+These npm commands are for developers building releases; end users must receive
+the already-packaged artifact.
 
-M10 will add the release-grade installation and first-run journey: versioned
-published artifacts with checksums, cold-machine verification, and an in-app
-wizard for choosing or safely configuring a vault. See
+M10a–M10c add the release-grade journey in independently verifiable steps:
+linked-vault configuration/workspace UX, managed-file import/export, then
+versioned artifacts with checksums and clean-machine verification. See
 `DEVELOPMENT_HANDOFF.md` for the exact pickup state.
 
 ## Project status
@@ -225,6 +254,7 @@ images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
 the local web control panel, automatic DOM-measured pagination, and explicitly
 enabled bounded text transforms, and native Tauri packaging around the unchanged
-core. M10 (release installers and guided first run) is `NOT STARTED`. See
+core. M10a (project configuration and simplified workspace) is complete; M10b
+(managed single-file import/export) is next, followed by M10c. See
 `MILESTONES.md` for the authoritative tracker and `DEVELOPMENT_HANDOFF.md` for
 developer/agent pickup instructions.

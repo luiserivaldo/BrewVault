@@ -10,8 +10,9 @@ checked-in files—not prior chat history—as the source of truth.
 3. `STARTING_TECHNICAL_SPEC.md` for architecture and safety constraints.
 4. The package README nearest the code being changed.
 
-Do not redo M0–M9. The next planned work is M10: release-grade installers and
-first-run onboarding for nontechnical users.
+Do not redo M0–M10a. The next planned work is M10b: managed single-file import,
+verified export, and keep/delete managed-workspace removal. M10c owns
+installers, release publication, and clean-machine verification.
 
 ## Non-negotiable architecture
 
@@ -37,5 +38,8 @@ first-run onboarding for nontechnical users.
 - Run the proportional verification listed in `DEVELOPMENT_HANDOFF.md`.
 - Commit each completed milestone with a descriptive subject and body, then
   push `main`. Record any push or CI failure in `MILESTONES.md` before handoff.
+- For M10a–M10c, follow the short-lived feature-branch and completion-tag
+  strategy recorded in `MILESTONES.md`; merge each verified sub-milestone to
+  `develop` and `main` independently.
 - Leave the worktree clean. If work stops mid-milestone, mark it `IN PROGRESS`
   and append an exact handoff-log entry instead of implying completion.

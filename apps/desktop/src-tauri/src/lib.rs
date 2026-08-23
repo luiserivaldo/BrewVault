@@ -69,7 +69,9 @@ fn start_sidecar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
     let app_root = resource_dir.join("resources").join("app");
     let script = app_root.join("desktop-sidecar.mjs");
     let config_dir = app.path().app_config_dir()?;
+    let data_dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&config_dir)?;
+    std::fs::create_dir_all(&data_dir)?;
 
     let sidecar = app
         .shell()
@@ -77,6 +79,7 @@ fn start_sidecar(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         .arg(script)
         .env("BREWVAULT_RESOURCE_ROOT", &app_root)
         .env("PIPELINE_SOURCES_CONFIG", config_dir.join("sources.json"))
+        .env("BREWVAULT_APP_DATA", &data_dir)
         .env("PLAYWRIGHT_BROWSERS_PATH", app_root.join("ms-playwright"));
     let (mut receiver, child) = sidecar.spawn()?;
     app.state::<DesktopState>()
