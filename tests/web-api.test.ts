@@ -4,6 +4,7 @@ import path from "node:path";
 import { JobStore, ProjectRegistry } from "@homebrew-pipeline/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebApp } from "../apps/web/src/server/app.js";
+import type { FolderWatchController } from "../apps/web/src/server/watch-service.js";
 import { WEB_HOST } from "../apps/web/src/server/index.js";
 
 const previousStateRoot = process.env.PIPELINE_STATE_ROOT;
@@ -140,5 +141,62 @@ describe("M7 local web API", () => {
     expect(log.json().log).toContain("test.event");
     expect(await readFile(store.logPath, "utf8")).toBe(log.json().log);
     await app.close();
+  });
+
+  it("resolves and controls a project-scoped folder watch", async () => {
+    const { projectRoot, registry } = await fixture();
+    const start = vi.fn(async (projectId: string, directory: string) => ({
+      projectId,
+      directory,
+      active: true,
+      building: false,
+    }));
+    const stop = vi.fn(async (projectId: string) => ({
+      projectId,
+      directory: "",
+      active: false,
+      building: false,
+    }));
+    const stopAll = vi.fn(async () => undefined);
+    const watchController: FolderWatchController = {
+      start,
+      stop,
+      stopAll,
+      status: (projectId) => ({
+        projectId,
+        directory: path.join(projectRoot, "Notes"),
+        active: true,
+        building: false,
+      }),
+    };
+    const app = await createWebApp({ registry, watchController });
+
+    const started = await app.inject({
+      method: "POST",
+      url: "/api/watch/start",
+      payload: { projectId: "fixture", directory: "Notes" },
+    });
+    expect(started.statusCode).toBe(200);
+    expect(start).toHaveBeenCalledWith("fixture", path.join(projectRoot, "Notes"));
+    expect((await app.inject({ url: "/api/watch?project=fixture" })).json().watch.active).toBe(
+      true,
+    );
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/watch/start",
+          payload: { projectId: "fixture", directory: "../../outside" },
+        })
+      ).statusCode,
+    ).toBe(400);
+    await app.inject({
+      method: "POST",
+      url: "/api/watch/stop",
+      payload: { projectId: "fixture" },
+    });
+    expect(stop).toHaveBeenCalledWith("fixture");
+    await app.close();
+    expect(stopAll).toHaveBeenCalledOnce();
   });
 });

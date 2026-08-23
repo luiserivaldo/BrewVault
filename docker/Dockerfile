@@ -11,6 +11,7 @@ RUN apt-get update \
 
 COPY package.json package-lock.json* .npmrc ./
 COPY apps/cli/package.json apps/cli/package.json
+COPY apps/desktop/package.json apps/desktop/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/ai/package.json packages/ai/package.json
 COPY packages/core/package.json packages/core/package.json

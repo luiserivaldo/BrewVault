@@ -23,6 +23,17 @@ export interface JobSummary {
   manifest: JobManifest;
 }
 
+export interface FolderWatch {
+  projectId: string;
+  directory: string;
+  active: boolean;
+  building: boolean;
+  lastEventAt?: string;
+  lastBuildAt?: string;
+  lastError?: string;
+  counts?: Record<string, number>;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -67,6 +78,18 @@ export const api = {
       "/api/build-directory",
       { method: "POST", body: JSON.stringify(input) },
     ),
+  watch: (project: string) =>
+    request<{ watch: FolderWatch }>(`/api/watch?project=${encodeURIComponent(project)}`),
+  startWatch: (input: { projectId: string; directory: string }) =>
+    request<{ watch: FolderWatch }>("/api/watch/start", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  stopWatch: (projectId: string) =>
+    request<{ watch: FolderWatch }>("/api/watch/stop", {
+      method: "POST",
+      body: JSON.stringify({ projectId }),
+    }),
   jobs: (project?: string) =>
     request<{ jobs: JobSummary[] }>(
       `/api/jobs${project ? `?project=${encodeURIComponent(project)}` : ""}`,

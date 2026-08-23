@@ -18,6 +18,7 @@ import {
 } from "@homebrew-pipeline/core";
 import Fastify from "fastify";
 import { z } from "zod";
+import { FolderWatchService, type FolderWatchController } from "./watch-service.js";
 
 const projectQuerySchema = z.object({ project: z.string().min(1) });
 const filesQuerySchema = projectQuerySchema.extend({ directory: z.string().optional() });
@@ -42,6 +43,9 @@ const batchBodySchema = z
   })
   .strict();
 const jobParamsSchema = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) });
+const watchBodySchema = z
+  .object({ projectId: z.string().min(1), directory: z.string().default(".") })
+  .strict();
 
 interface Builder {
   build(source: string, output?: string, options?: BuildOptions): Promise<BuildResult>;
@@ -55,6 +59,7 @@ export interface WebAppOptions {
   registry?: ProjectRegistry;
   builder?: Builder;
   batchBuilder?: BatchBuilder;
+  watchController?: FolderWatchController;
   clientRoot?: string;
   logger?: boolean;
 }
@@ -88,6 +93,9 @@ export async function createWebApp(options: WebAppOptions = {}) {
   const registry = options.registry ?? new ProjectRegistry(process.env.PIPELINE_SOURCES_CONFIG);
   const builder = options.builder ?? new BuildService();
   const batchBuilder = options.batchBuilder ?? new BatchBuildService();
+  const watchController = options.watchController ?? new FolderWatchService(batchBuilder);
+
+  app.addHook("onClose", async () => watchController.stopAll());
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) {
@@ -175,6 +183,23 @@ export async function createWebApp(options: WebAppOptions = {}) {
         }),
       ),
     };
+  });
+
+  app.get("/api/watch", async (request) => {
+    const { project } = projectQuerySchema.parse(request.query);
+    return { watch: watchController.status(project) };
+  });
+
+  app.post("/api/watch/start", async (request) => {
+    const body = watchBodySchema.parse(request.body);
+    const { config } = await registry.resolve(body.projectId);
+    const directory = resolveInside(config.resolvedSourceRoot, body.directory, "Watch directory");
+    return { watch: await watchController.start(body.projectId, directory) };
+  });
+
+  app.post("/api/watch/stop", async (request) => {
+    const { projectId } = watchBodySchema.pick({ projectId: true }).parse(request.body);
+    return { watch: await watchController.stop(projectId) };
   });
 
   async function projectJobRoots(projectId?: string) {

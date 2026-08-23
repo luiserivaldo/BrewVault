@@ -4,3 +4,7 @@ node_modules
 output
 .env
 config/sources.local.json
+apps/desktop/src-tauri/binaries
+apps/desktop/src-tauri/gen
+apps/desktop/src-tauri/resources
+apps/desktop/src-tauri/target

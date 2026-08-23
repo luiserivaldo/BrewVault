@@ -12,7 +12,8 @@ export interface DocumentRenderer {
   render(markdown: string, options?: RenderOptions): Promise<string>;
 }
 
-const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const repositoryRoot =
+  process.env.BREWVAULT_RESOURCE_ROOT ?? fileURLToPath(new URL("../../../", import.meta.url));
 const homebreweryRoot = path.join(repositoryRoot, "vendor/homebrewery");
 
 export const homebreweryPaths = {

@@ -24,6 +24,8 @@
     "marked-nonbreaking-spaces": "1.0.1",
     "marked-smartypants-lite": "1.0.3",
     "marked-subsuper-text": "1.0.4",
-    "marked-variables": "1.0.5"
+    "marked-variables": "1.0.5",
+    "pdfjs-dist": "6.2.108",
+    "playwright": "1.62.1"
   }
 }

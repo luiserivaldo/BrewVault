@@ -71,9 +71,9 @@ under `.homebrew-pipeline` or `PIPELINE_STATE_ROOT` when set.
 
 Run `npm run web`, then open `http://127.0.0.1:4173`. The Fastify server is
 loopback-only by default and serves the production React bundle plus the local
-API. Its Projects, Source browser, Build, Batch build, Jobs, Settings, and
-Diagnostics pages are control surfaces over the same core project registry,
-build service, batch service, manifests, and logs used by the CLI.
+API. Its Projects, Source browser, Build, Batch build, Folder watch, Jobs,
+Settings, and Diagnostics pages are control surfaces over the same core project
+registry, build service, batch service, manifests, and logs used by the CLI.
 
 Projects are read from ignored `config/sources.local.json`. You can also
 register a mounted absolute project path from the Projects page; it must
@@ -144,6 +144,10 @@ This checkout can register a local practical vault through ignored
 are development conveniences, not part of the shared application contract.
 Any compatible external vault can be used.
 
+Registration does not invent project configuration. A practical vault still
+needs its own `.homebrew-pipeline/config.json` before BrewVault marks it ready;
+the UI reports the missing contract without modifying that external repository.
+
 ## Optional ComfyUI images
 
 Set `images.provider` to `comfyui` in project configuration, point it to an
@@ -167,12 +171,38 @@ before the resolved IR or transform artifact is written. See
 `packages/ai/README.md` for configuration, environment-only credentials, hard
 limits, and the JSON endpoint contract.
 
+## Desktop application
+
+M9 adds a Tauri 2 shell around the same local web/core runtime. It provides a
+native project-folder picker, drag and drop, build notifications, application
+menus, debounced folder watching, and optional close-to-tray behavior. The
+packaged Node 26 runtime, production dependencies, pinned Homebrewery resources,
+PDF.js verifier, and Playwright Chromium are installer resources; users do not
+need a separate Node or Poppler installation for desktop builds.
+
+Desktop development requires Rust 1.98 and Tauri's platform libraries. On
+Debian/Ubuntu:
+
+```bash
+sudo apt-get install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+rustup toolchain install 1.98.0 --profile minimal
+npm run desktop:dev
+```
+
+Run `npm run desktop:build` for native installers. Linux produces deb and
+AppImage, Windows produces NSIS, and macOS produces app/dmg. The native GitHub
+Actions matrix builds each format on its own operating system; no cross-OS
+installer is claimed from a Linux host. Installer staging and Rust build output
+are ignored under `apps/desktop/src-tauri`.
+
 ## Project status
 
-Milestones M0–M8 are complete: repository/toolchain, deterministic
+Milestones M0–M9 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
 images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
 the local web control panel, automatic DOM-measured pagination, and explicitly
-enabled bounded text transforms. M9 desktop packaging is the remaining planned
-milestone. See `MILESTONES.md` for the authoritative tracker.
+enabled bounded text transforms, and native Tauri packaging around the unchanged
+core. See `MILESTONES.md` for the authoritative tracker and remaining external
+verification risks.

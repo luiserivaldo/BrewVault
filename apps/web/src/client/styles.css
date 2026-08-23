@@ -200,6 +200,15 @@ p {
   display: grid;
   gap: 22px;
 }
+.button-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inline-checkbox {
+  margin: 0;
+  font-weight: 400;
+}
 .section-heading,
 .card-top,
 .toolbar {

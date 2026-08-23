@@ -58,7 +58,7 @@ milestone that depends on work sequenced after it.
 | 8 | 7 | Functional local web UI — first usable product | `DONE` | 3, 4.5 |
 | 9 | 5 | Automatic pagination (enhancement) | `DONE` | 1 |
 | 10 | 8 | Optional AI transforms | `DONE` | 2, 6 |
-| 11 | 9 | Tauri desktop packaging | `NOT STARTED` | 4.5, 6, 7 |
+| 11 | 9 | Tauri desktop packaging | `DONE` | 4.5, 6, 7 |
 
 **External QA correction:** M3 and M4 had drifted to `NOT STARTED` in this
 overview despite being complete in their sections and handoff log. The
@@ -661,12 +661,12 @@ until Milestones 0–7 (at minimum) are done — the spec is explicit about
 this ordering (§2.3, §29).
 
 **Deliverables**
-- [ ] `apps/desktop` (Tauri 2) wrapping the existing core — no document
+- [x] `apps/desktop` (Tauri 2) wrapping the existing core — no document
       conversion logic implemented inside the Tauri app itself
-- [ ] Native folder selection, filesystem permissions, desktop
+- [x] Native folder selection, filesystem permissions, desktop
       notifications, native menus, drag and drop, folder-watching controls,
       native installers, optional tray behavior
-- [ ] CI matrix building Linux (AppImage/deb), Windows (installer), and
+- [x] CI matrix building Linux (AppImage/deb), Windows (installer), and
       macOS (app/dmg) artifacts on their respective native runners — not
       cross-compiled from one OS
 
@@ -682,8 +682,24 @@ the reasoning for why this milestone is last, not skipped.
   `packages/renderer`, or `packages/images` beyond calling their public
   interfaces through the core
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** Completed 2026-08-23 after M0–M8. The Tauri shell starts and
+stops a bundled platform-named Node 26 sidecar, then displays the existing local
+web/core application. It owns only lifecycle, menus, tray behavior, and the
+native webview; a boundary test confirms no desktop package dependency on the
+Markdown, renderer, or image packages. Native directory selection/temporary
+filesystem scope, drag/drop, notifications, menus, optional close-to-tray, and
+debounced cached folder watching are wired through the existing API/core flow.
+PDF.js now supplies portable verification so desktop users do not need Poppler.
+
+Rust 1.98 and the official Linux prerequisites were installed. A package-index
+refresh exposed an unrelated certificate failure in the pre-existing Shiftkey
+Ubuntu source; Debian's indexes and every required package installed. The
+release build produced and inspected a 400 MiB deb and 440 MiB AppImage. The deb
+contains the Node executable, sidecar module, compiled web service, and
+Playwright headless Chromium; the AppImage stayed running under Xvfb and its
+process tree confirmed the bundled sidecar child. Windows/macOS native jobs are
+defined but cannot execute until GitHub SSH/CI access is restored.
 
 ---
 
@@ -714,9 +730,9 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       equivalent output with an identical extracted-text SHA-256.]
 - [ ] **GitHub SSH push unavailable to Codex execution environment.**
       `git push origin main` returned `Permission denied (publickey)` and no
-      SSH agent socket is visible. Local `main` and `origin/main` currently
-      resolve to the same commit, but remote reachability cannot be verified.
-      Retry after each milestone and push once credentials are exposed.
+      SSH agent socket is visible. Before the M9 commit, local `main` is four
+      commits ahead of `origin/main` with no remote-only commits. Retry after
+      each milestone and push once credentials are exposed.
 - [ ] **M7 visual browser pass pending.** The in-app browser runtime reported
       no available browser instances. Production HTML/assets, localhost API,
       navigation/page source, and real build flows were verified, but a
@@ -727,6 +743,27 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       credential indirection, build integration, and ComfyUI handoff are covered
       by controlled providers/mocked HTTP. Validate a chosen external service
       against `packages/ai/README.md` when credentials and an endpoint exist.
+- [ ] **Pinned Homebrewery variable evaluation has two high-severity npm
+      advisories.** Production `npm audit` reports `marked-variables@1.0.5`
+      through `expr-eval@2.0.2` (`GHSA-8gw3-rxh4-v6jx` and
+      `GHSA-jc85-fpwf-qm7x`), with no upstream fix available. This is an
+      existing renderer dependency, not Tauri code; local vault content should
+      still be treated as trusted until Homebrewery replaces or constrains the
+      evaluator. Removing the extension would break renderer parity and is not
+      being hidden as a packaging fix.
+- [ ] **M9 Windows/macOS artifacts have not executed in CI.** The native matrix
+      uses Windows for NSIS, macOS for app/dmg, and Linux for deb/AppImage, but
+      GitHub SSH remains unavailable so only Linux was built locally. Run the
+      `Desktop installers` workflow when the commit reaches GitHub.
+- [ ] **M9 interactive native UI pass is limited to virtual-display launch.**
+      The AppImage stayed alive under Xvfb and spawned its bundled sidecar, and
+      native bridge contracts compile, but folder-dialog, drag/drop, menu,
+      notification, and tray interactions still need a human pass on each OS.
+- [ ] **The registered practical vault is not yet a valid project.**
+      `config/sources.local.json` records `TheBigVaultOfDnD`, but that external
+      repository has no `.homebrew-pipeline/config.json`; the desktop/web UI
+      correctly reports it unavailable. Do not add output/state files to that
+      separate repository without an explicit project configuration decision.
 
 ---
 
@@ -996,3 +1033,34 @@ targets; preserve the existing core and keep document processing out of the
 desktop shell.
 Any new entries added to "Open risks" above: live JSON HTTP transform service
 compatibility. Live ComfyUI, M7 visual review, and GitHub SSH push remain open.
+
+### 2026-08-23 — Milestone 9 implementation
+Status change: `M9: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: installed the deferred Rust/Tauri host prerequisites and added a
+Tauri 2 desktop workspace. The shell launches the existing compiled web/core
+runtime through a bundled Node 26 sidecar and contains no converter logic.
+Added native folder selection with scoped access, drag/drop registration,
+desktop notifications, application/tray menus, optional close-to-tray, and
+debounced folder-watch controls that invoke the cached batch service. Added a
+portable PDF.js verifier, platform-specific bundle targets, reproducible
+sidecar/resource preparation, a general CI workflow, and a native Linux,
+Windows, and macOS installer matrix.
+What was verified (tests run, commands executed): TypeScript typecheck, ESLint,
+Prettier, Rust formatting and Cargo check, 37 unit tests, and seven Chromium
+integration tests. A clean Docker build also completed from a fresh dependency
+install after generated Tauri payloads were excluded from its context. A staged
+copied Node executable served the packaged API and
+reported Node 26.7.0 over loopback. Tauri produced an inspected 400 MiB deb
+(`4874eca32d50ae474453e6bad1964ddbe94967f8e2f84e8e22c20491d3652675`)
+and 440 MiB AppImage
+(`9b80f92035b636034b98ff0043803b6f6840738b6c0da13148e2ed26a97ddbc6`).
+The AppImage stayed running for the full Xvfb smoke-test window and its process
+tree showed the mounted `brewvault-node` launching `desktop-sidecar.mjs`.
+What's left / where to pick up: run the committed native matrix on GitHub,
+perform interactive folder/menu/drop/notification/tray checks on all three
+operating systems, and decide whether the practical vault should receive its
+missing project configuration. No planned implementation milestone remains.
+Any new entries added to "Open risks" above: inherited `expr-eval` advisories,
+unexecuted Windows/macOS CI, limited interactive native UI coverage, and the
+practical vault's missing project config. GitHub SSH, live ComfyUI/AI adapters,
+and the M7 visual review remain open.

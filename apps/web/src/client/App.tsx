@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type JobSummary, type Project } from "./api.js";
+import { api, type FolderWatch, type JobSummary, type Project } from "./api.js";
+import {
+  chooseProjectFolder,
+  isDesktopRuntime,
+  listenForDesktopProjectPaths,
+  sendDesktopNotification,
+  setDesktopTrayMode,
+} from "./desktop.js";
 
 const pages = [
   ["projects", "Projects"],
   ["sources", "Source browser"],
   ["build", "Build"],
   ["batch", "Batch build"],
+  ["watch", "Folder watch"],
   ["jobs", "Jobs"],
   ["settings", "Settings"],
   ["diagnostics", "Diagnostics"],
@@ -78,6 +86,44 @@ export function App() {
   useEffect(() => void refreshProjects(), [refreshProjects]);
   useEffect(() => void refreshFiles(), [refreshFiles]);
 
+  const registerNativePath = useCallback(
+    async (root: string) => {
+      try {
+        const existing = projects.find((project) => project.root === root);
+        if (existing) {
+          setProjectId(existing.id);
+          setPage("sources");
+          return;
+        }
+        const basename = root.split(/[\\/]/).filter(Boolean).at(-1) ?? "project";
+        const stem =
+          basename
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "") || "project";
+        let id = stem;
+        let suffix = 2;
+        while (projects.some((project) => project.id === id)) id = `${stem}-${suffix++}`;
+        await api.addProject({ id, root, readOnly: false });
+        await refreshProjects();
+        setProjectId(id);
+        setPage("sources");
+        setNotice(`Registered ${id} from the native folder picker`);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : String(caught));
+      }
+    },
+    [projects, refreshProjects],
+  );
+
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    void listenForDesktopProjectPaths((root) => void registerNativePath(root)).then(
+      (unlisten) => (dispose = unlisten),
+    );
+    return () => dispose?.();
+  }, [registerNativePath]);
+
   const currentTitle = pages.find(([id]) => id === page)?.[1] ?? "BrewVault";
   const selectedProject = projects.find((project) => project.id === projectId);
 
@@ -100,7 +146,7 @@ export function App() {
           ))}
         </nav>
         <div className="local-badge">
-          <i /> Local only · 127.0.0.1
+          <i /> {isDesktopRuntime() ? "Desktop sidecar" : "Local only"} · 127.0.0.1
         </div>
       </aside>
       <main>
@@ -136,6 +182,11 @@ export function App() {
             }}
             setNotice={setNotice}
             setError={setError}
+            onChooseNative={() =>
+              void chooseProjectFolder().then((root) => {
+                if (typeof root === "string") void registerNativePath(root);
+              })
+            }
           />
         )}
         {page === "sources" && (
@@ -169,10 +220,19 @@ export function App() {
             setError={setError}
           />
         )}
+        {page === "watch" && (
+          <WatchFolders
+            projects={projects}
+            projectId={projectId}
+            setProjectId={setProjectId}
+            setNotice={setNotice}
+            setError={setError}
+          />
+        )}
         {page === "jobs" && (
           <Jobs projectId={projectId} projects={projects} setProjectId={setProjectId} />
         )}
-        {page === "settings" && <Settings projects={projects} />}
+        {page === "settings" && <Settings projects={projects} setError={setError} />}
         {page === "diagnostics" && <Diagnostics />}
       </main>
     </div>
@@ -185,12 +245,14 @@ function Projects({
   onSelect,
   setNotice,
   setError,
+  onChooseNative,
 }: {
   projects: Project[];
   onRefresh: () => Promise<void>;
   onSelect: (id: string) => void;
   setNotice: (value?: string) => void;
   setError: (value?: string) => void;
+  onChooseNative: () => void;
 }) {
   const [id, setId] = useState("");
   const [root, setRoot] = useState("");
@@ -221,6 +283,11 @@ function Projects({
         <button className="secondary" onClick={() => void onRefresh()}>
           Refresh
         </button>
+        {isDesktopRuntime() && (
+          <button type="button" onClick={onChooseNative}>
+            Choose folder…
+          </button>
+        )}
       </div>
       <div className="card-grid">
         {projects.map((project) => (
@@ -374,6 +441,7 @@ function Build({
       });
       const result = response.result as { outputPath?: string; jobId?: string };
       setNotice(`Build ${result.jobId ?? "completed"}: ${result.outputPath ?? file}`);
+      await sendDesktopNotification("BrewVault build complete", result.outputPath ?? file);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -471,6 +539,10 @@ function Batch({
       setNotice(
         `Batch complete: ${result.counts.rebuilt ?? 0} rebuilt, ${result.counts.unchanged ?? 0} unchanged, ${result.counts.failed ?? 0} failed.`,
       );
+      await sendDesktopNotification(
+        "BrewVault batch complete",
+        `${result.counts.rebuilt ?? 0} rebuilt · ${result.counts.failed ?? 0} failed`,
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -516,6 +588,124 @@ function Batch({
         {busy ? "Building directory…" : "Start batch build"}
       </button>
     </form>
+  );
+}
+
+function WatchFolders({
+  projects,
+  projectId,
+  setProjectId,
+  setNotice,
+  setError,
+}: {
+  projects: Project[];
+  projectId: string;
+  setProjectId: (id: string) => void;
+  setNotice: (value?: string) => void;
+  setError: (value?: string) => void;
+}) {
+  const [directory, setDirectory] = useState(".");
+  const [watch, setWatch] = useState<FolderWatch>();
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!projectId) return setWatch(undefined);
+    try {
+      const next = (await api.watch(projectId)).watch;
+      setWatch(next);
+      if (next.active && next.lastBuildAt && next.lastBuildAt !== watch?.lastBuildAt) {
+        await sendDesktopNotification(
+          next.lastError ? "BrewVault watched build failed" : "BrewVault watched build complete",
+          next.lastError ?? `${next.counts?.rebuilt ?? 0} rebuilt`,
+        );
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }, [projectId, setError, watch?.lastBuildAt]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  async function start() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const next = (await api.startWatch({ projectId, directory })).watch;
+      setWatch(next);
+      setNotice(`Watching ${directory} for Markdown changes`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    setBusy(true);
+    try {
+      setWatch((await api.stopWatch(projectId)).watch);
+      setNotice("Folder watch stopped");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="stack">
+      <div className="panel form-grid wide">
+        <div className="section-heading">
+          <div>
+            <h2>Build on Markdown changes</h2>
+            <p>Events are debounced and routed through the existing cached batch service.</p>
+          </div>
+          <Status tone={watch?.active ? "ok" : "neutral"}>
+            {watch?.building ? "Building" : watch?.active ? "Watching" : "Stopped"}
+          </Status>
+        </div>
+        <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} />
+        <label>
+          Directory relative to source root
+          <input value={directory} onChange={(event) => setDirectory(event.target.value)} />
+        </label>
+        <div className="button-row span-2">
+          <button disabled={busy || !projectId || watch?.active} onClick={() => void start()}>
+            Start watching
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || !watch?.active}
+            onClick={() => void stop()}
+          >
+            Stop
+          </button>
+        </div>
+      </div>
+      <div className="metric-grid">
+        <article className="metric">
+          <span>Last change</span>
+          <strong>{watch?.lastEventAt ? new Date(watch.lastEventAt).toLocaleString() : "—"}</strong>
+        </article>
+        <article className="metric">
+          <span>Last build</span>
+          <strong>{watch?.lastBuildAt ? new Date(watch.lastBuildAt).toLocaleString() : "—"}</strong>
+        </article>
+        <article className="metric">
+          <span>Result</span>
+          <strong>
+            {watch?.lastError ??
+              (watch?.counts
+                ? `${watch.counts.rebuilt ?? 0} rebuilt · ${watch.counts.failed ?? 0} failed`
+                : "Waiting")}
+          </strong>
+        </article>
+      </div>
+    </section>
   );
 }
 
@@ -618,7 +808,14 @@ function Jobs({
   );
 }
 
-function Settings({ projects }: { projects: Project[] }) {
+function Settings({
+  projects,
+  setError,
+}: {
+  projects: Project[];
+  setError: (value?: string) => void;
+}) {
+  const [trayMode, setTrayMode] = useState(false);
   return (
     <section className="stack">
       <div className="panel">
@@ -651,6 +848,27 @@ function Settings({ projects }: { projects: Project[] }) {
               <code>.homebrew-pipeline/config.json</code>
             </dd>
           </div>
+          {isDesktopRuntime() && (
+            <div>
+              <dt>Close behavior</dt>
+              <dd>
+                <label className="checkbox inline-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={trayMode}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setTrayMode(enabled);
+                      void setDesktopTrayMode(enabled).catch((caught: unknown) =>
+                        setError(caught instanceof Error ? caught.message : String(caught)),
+                      );
+                    }}
+                  />
+                  Keep running in the system tray
+                </label>
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
       <div className="panel callout">

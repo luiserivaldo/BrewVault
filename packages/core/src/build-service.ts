@@ -23,7 +23,7 @@ import {
   HomebreweryDocumentRenderer,
   PlaywrightLayoutMeasurer,
   PlaywrightPdfExporter,
-  PopplerPdfVerifier,
+  PortablePdfVerifier,
   type DocumentRenderer,
   type LayoutMeasurer,
   type PdfVerifier,
@@ -94,7 +94,7 @@ export class BuildService {
   constructor(dependencies: BuildServiceDependencies = {}) {
     this.renderer = dependencies.renderer ?? new HomebreweryDocumentRenderer();
     this.exporter = dependencies.exporter ?? new PlaywrightPdfExporter();
-    this.verifier = dependencies.verifier ?? new PopplerPdfVerifier();
+    this.verifier = dependencies.verifier ?? new PortablePdfVerifier();
     this.layoutMeasurer = dependencies.layoutMeasurer ?? new PlaywrightLayoutMeasurer();
     this.textTransformProvider = dependencies.textTransformProvider;
   }
