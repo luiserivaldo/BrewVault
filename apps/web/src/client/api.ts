@@ -5,6 +5,46 @@ export interface Project {
   available: boolean;
   configured: boolean;
   error?: string;
+  kind: "linked" | "managed";
+  displayName?: string;
+  workspaceId?: string;
+}
+
+export interface ProjectConfig {
+  version: 1;
+  sourceRoot: string;
+  outputRoot: string;
+  assetRoots: string[];
+  include: string[];
+  exclude: string[];
+  markdown: { obsidian: boolean };
+  render: { paper: "letter"; autoPaginate: boolean };
+  images: Record<string, unknown> & { provider: string };
+  ai?: Record<string, unknown> & { provider: string };
+}
+
+export interface ProjectInspection {
+  status: "valid" | "missing" | "invalid";
+  projectRoot: string;
+  configPath: string;
+  digest: string;
+  suggestedConfig: ProjectConfig;
+  config?: ProjectConfig;
+  error?: string;
+}
+
+export interface AppState {
+  activeProjectId: string | null;
+  recentDocuments: Array<{ projectId: string; file: string }>;
+}
+
+export interface Bootstrap {
+  onboardingRequired: boolean;
+  localOnly: boolean;
+  bind: string;
+  projects: Project[];
+  state: AppState;
+  diagnostics: Record<string, unknown>;
 }
 
 export interface JobManifest {
@@ -45,12 +85,44 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  bootstrap: () => request<Bootstrap>("/api/bootstrap"),
   health: () => request<Record<string, unknown>>("/api/health"),
   projects: () => request<{ projects: Project[] }>("/api/projects"),
   addProject: (project: { id: string; root: string; readOnly: boolean }) =>
     request<{ project: Project }>("/api/projects", {
       method: "POST",
       body: JSON.stringify(project),
+    }),
+  inspectProject: (root: string) =>
+    request<{ inspection: ProjectInspection }>("/api/projects/inspect", {
+      method: "POST",
+      body: JSON.stringify({ root }),
+    }),
+  configureProject: (input: {
+    id: string;
+    root: string;
+    displayName?: string;
+    expectedDigest: string;
+    action: "register" | "create" | "reset";
+    config?: ProjectConfig;
+    confirmed: boolean;
+  }) =>
+    request<{ project: Project; backupPath?: string }>("/api/projects/configure", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateState: (input: {
+    activeProjectId?: string | null;
+    projectId?: string;
+    recentDocument?: string;
+  }) =>
+    request<{ state: AppState }>("/api/app-state", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  removeProject: (id: string) =>
+    request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     }),
   files: (project: string) =>
     request<{ files: string[] }>(`/api/files?project=${encodeURIComponent(project)}`),
@@ -100,4 +172,6 @@ export const api = {
     ),
   log: (id: string, project: string) =>
     request<{ log: string }>(`/api/jobs/${id}/log?project=${encodeURIComponent(project)}`),
+  outputUrl: (id: string, project: string) =>
+    `/api/jobs/${encodeURIComponent(id)}/output?project=${encodeURIComponent(project)}`,
 };

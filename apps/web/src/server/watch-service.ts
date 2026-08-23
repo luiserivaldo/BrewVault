@@ -1,9 +1,9 @@
 import { watch, type FSWatcher } from "node:fs";
 import path from "node:path";
-import type { BatchResult } from "@homebrew-pipeline/core";
+import type { BatchBuildOptions, BatchResult } from "@homebrew-pipeline/core";
 
 export interface WatchBatchBuilder {
-  buildDirectory(directory: string): Promise<BatchResult>;
+  buildDirectory(directory: string, options?: BatchBuildOptions): Promise<BatchResult>;
 }
 
 export interface FolderWatchStatus {
@@ -18,7 +18,11 @@ export interface FolderWatchStatus {
 }
 
 export interface FolderWatchController {
-  start(projectId: string, directory: string): Promise<FolderWatchStatus>;
+  start(
+    projectId: string,
+    directory: string,
+    options?: BatchBuildOptions,
+  ): Promise<FolderWatchStatus>;
   stop(projectId: string): Promise<FolderWatchStatus>;
   status(projectId: string): FolderWatchStatus;
   stopAll(): Promise<void>;
@@ -39,6 +43,7 @@ interface ActiveWatch {
   timer: ReturnType<typeof setTimeout> | undefined;
   pending: boolean;
   generation: number;
+  buildOptions: BatchBuildOptions;
 }
 
 export class FolderWatchService implements FolderWatchController {
@@ -53,7 +58,7 @@ export class FolderWatchService implements FolderWatchController {
     } = {},
   ) {}
 
-  async start(projectId: string, directory: string) {
+  async start(projectId: string, directory: string, buildOptions: BatchBuildOptions = {}) {
     await this.stop(projectId);
     const status: FolderWatchStatus = {
       projectId,
@@ -74,6 +79,7 @@ export class FolderWatchService implements FolderWatchController {
       timer: undefined,
       pending: false,
       generation,
+      buildOptions,
     });
     return { ...status };
   }
@@ -124,7 +130,9 @@ export class FolderWatchService implements FolderWatchController {
     active.status.building = true;
     delete active.status.lastError;
     try {
-      const result = await this.builder.buildDirectory(active.status.directory);
+      const result = Object.keys(active.buildOptions).length
+        ? await this.builder.buildDirectory(active.status.directory, active.buildOptions)
+        : await this.builder.buildDirectory(active.status.directory);
       active.status.counts = result.counts;
       active.status.lastBuildAt = new Date().toISOString();
     } catch (error) {

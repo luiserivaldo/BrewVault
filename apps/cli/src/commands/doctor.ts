@@ -19,16 +19,20 @@ export interface DoctorCheck {
   required: boolean;
 }
 
-const sourceRegistrySchema = z.object({
-  version: z.literal(1),
-  sources: z.array(
-    z.object({
-      id: z.string().min(1),
-      root: z.string().min(1),
-      readOnly: z.boolean().default(true),
-    }),
-  ),
-});
+const sourceRegistrySchema = z
+  .object({
+    version: z.union([z.literal(1), z.literal(2)]),
+    sources: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          root: z.string().min(1),
+          readOnly: z.boolean().default(true),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
 
 function parseVersion(version: string) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());

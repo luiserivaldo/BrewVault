@@ -200,6 +200,75 @@ p {
   display: grid;
   gap: 22px;
 }
+.workspace-actions,
+.advanced-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.85fr) minmax(420px, 1.15fr);
+  gap: 22px;
+  align-items: start;
+}
+.preview-panel iframe {
+  width: 100%;
+  min-height: 72vh;
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.advanced-tabs {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.advanced-tabs button.active {
+  border-color: var(--green);
+  background: var(--green);
+  color: white;
+}
+.build-options {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #f5f3ec;
+}
+.build-options summary {
+  cursor: pointer;
+  padding: 13px 15px;
+  color: #55584f;
+  font-size: 12px;
+  font-weight: 700;
+}
+.build-options[open] summary {
+  border-bottom: 1px solid var(--line);
+}
+.build-options .form-grid {
+  padding: 16px;
+}
+.build-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.build-progress i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #aaa99f;
+}
+.build-progress.progress-building i {
+  background: var(--gold);
+  box-shadow: 0 0 0 4px rgb(201 151 69 / 18%);
+}
+.build-progress.progress-complete i {
+  background: var(--green);
+}
+.build-progress.progress-failed i {
+  background: var(--red);
+}
 .button-row {
   display: flex;
   align-items: center;
@@ -423,6 +492,9 @@ textarea:focus {
 }
 
 .callout {
+  padding: 15px;
+  border: 1px solid #d2cec1;
+  border-radius: 5px;
   background: #edeae0;
   border-color: #d2cec1;
 }
@@ -457,6 +529,65 @@ textarea:focus {
   background: #e8f1e8;
   color: #2e583e;
   border: 1px solid #c5d8c7;
+}
+
+.onboarding-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 36px 20px;
+  background: linear-gradient(135deg, rgb(51 93 70 / 12%), transparent 48%), var(--paper);
+}
+.onboarding-card {
+  width: min(820px, 100%);
+  padding: clamp(24px, 5vw, 54px);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgb(251 250 246 / 96%);
+  box-shadow: 0 24px 70px rgb(37 39 33 / 10%);
+}
+.onboarding-brand {
+  padding: 0 0 22px;
+  border-bottom-color: var(--line);
+}
+.onboarding-progress {
+  display: flex;
+  gap: 8px;
+  margin: 24px 0 36px;
+}
+.onboarding-progress span {
+  width: 30px;
+  height: 4px;
+  overflow: hidden;
+  color: transparent;
+  background: var(--line);
+}
+.onboarding-progress span.active {
+  background: var(--green);
+}
+.onboarding-copy {
+  display: grid;
+  gap: 18px;
+}
+.onboarding-copy h1 {
+  max-width: 680px;
+}
+.onboarding-copy > p {
+  max-width: 670px;
+  margin-bottom: 0;
+}
+.onboarding-copy > button,
+.onboarding-copy > .button-row {
+  justify-self: start;
+}
+.disabled-option {
+  margin-top: 8px;
+  opacity: 0.72;
+}
+.warning-callout {
+  color: #713f28;
+  background: #f8eee4;
+  border-color: #e5c9af;
 }
 
 .jobs-layout {
@@ -597,6 +728,9 @@ textarea:focus {
     margin-top: 20px;
   }
   .jobs-layout {
+    grid-template-columns: 1fr;
+  }
+  .workspace-grid {
     grid-template-columns: 1fr;
   }
 }

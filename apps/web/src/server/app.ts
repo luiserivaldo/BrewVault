@@ -1,4 +1,4 @@
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
@@ -7,10 +7,11 @@ import {
   BuildService,
   JobStore,
   PipelineError,
+  ProjectConfigService,
   ProjectRegistry,
   listJobManifests,
   projectSourceSchema,
-  resolvePipelineStateRoot,
+  projectConfigSchema,
   scanProjectDirectory,
   type BatchResult,
   type BuildOptions,
@@ -46,6 +47,26 @@ const jobParamsSchema = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) });
 const watchBodySchema = z
   .object({ projectId: z.string().min(1), directory: z.string().default(".") })
   .strict();
+const inspectProjectBodySchema = z.object({ root: z.string().min(1) }).strict();
+const configureProjectBodySchema = z
+  .object({
+    id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
+    root: z.string().min(1),
+    displayName: z.string().min(1).optional(),
+    expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    action: z.enum(["register", "create", "reset"]),
+    config: z.unknown().optional(),
+    confirmed: z.boolean(),
+  })
+  .strict();
+const appStateBodySchema = z
+  .object({
+    activeProjectId: z.string().min(1).nullable().optional(),
+    projectId: z.string().min(1).optional(),
+    recentDocument: z.string().min(1).optional(),
+  })
+  .strict();
+const projectParamsSchema = z.object({ id: z.string().min(1) });
 
 interface Builder {
   build(source: string, output?: string, options?: BuildOptions): Promise<BuildResult>;
@@ -60,6 +81,7 @@ export interface WebAppOptions {
   builder?: Builder;
   batchBuilder?: BatchBuilder;
   watchController?: FolderWatchController;
+  configService?: ProjectConfigService;
   clientRoot?: string;
   logger?: boolean;
 }
@@ -74,13 +96,20 @@ function resolveInside(root: string, relativePath: string, label: string) {
   return resolved;
 }
 
+function isWithin(root: string, candidate: string) {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
 function buildOptions(input: {
   imagePrompt: string | undefined;
   imageSeed: number | undefined;
   rewriteInstruction: string | undefined;
   aiImagePrompt: boolean | undefined;
+  stateRoot?: string;
 }): BuildOptions {
   return {
+    ...(input.stateRoot ? { stateRoot: input.stateRoot } : {}),
     ...(input.imagePrompt ? { imagePrompt: input.imagePrompt } : {}),
     ...(input.imageSeed === undefined ? {} : { imageSeed: input.imageSeed }),
     ...(input.rewriteInstruction ? { rewriteInstruction: input.rewriteInstruction } : {}),
@@ -94,6 +123,7 @@ export async function createWebApp(options: WebAppOptions = {}) {
   const builder = options.builder ?? new BuildService();
   const batchBuilder = options.batchBuilder ?? new BatchBuildService();
   const watchController = options.watchController ?? new FolderWatchService(batchBuilder);
+  const configService = options.configService ?? new ProjectConfigService();
 
   app.addHook("onClose", async () => watchController.stopAll());
 
@@ -126,11 +156,79 @@ export async function createWebApp(options: WebAppOptions = {}) {
     };
   });
 
+  app.get("/api/bootstrap", async () => {
+    const [projects, state] = await Promise.all([registry.list(), registry.state()]);
+    const ready = projects.filter((project) => project.available && project.configured);
+    return {
+      onboardingRequired: ready.length === 0,
+      localOnly: true,
+      bind: "127.0.0.1",
+      projects,
+      state,
+      diagnostics: {
+        service: "ok",
+        registry: "readable",
+        readyProjects: ready.length,
+      },
+    };
+  });
+
   app.get("/api/projects", async () => ({ projects: await registry.list() }));
+
+  app.post("/api/projects/inspect", async (request) => {
+    const { root } = inspectProjectBodySchema.parse(request.body);
+    return { inspection: await configService.inspect(root) };
+  });
+
+  app.post("/api/projects/configure", async (request, reply) => {
+    const body = configureProjectBodySchema.parse(request.body);
+    const inspection = await configService.inspect(body.root);
+    if (inspection.digest !== body.expectedDigest) {
+      throw new Error("Project configuration changed since it was inspected; review it again");
+    }
+    let backupPath: string | undefined;
+    if (body.action === "register") {
+      if (!body.confirmed) throw new Error("Project registration requires explicit confirmation");
+      if (inspection.status !== "valid" || !inspection.config) {
+        throw new Error(`Cannot register project while config status is ${inspection.status}`);
+      }
+    } else {
+      const result = await configService.configure({
+        projectRoot: body.root,
+        expectedDigest: body.expectedDigest,
+        action: body.action,
+        config: projectConfigSchema.parse(body.config),
+        confirmed: body.confirmed,
+      });
+      backupPath = result.backupPath;
+    }
+    const project = await registry.add({
+      id: body.id,
+      root: inspection.projectRoot,
+      readOnly: true,
+      kind: "linked",
+      displayName: body.displayName ?? body.id,
+      workspaceId: body.id,
+    });
+    await registry.updateState({ activeProjectId: project.id });
+    return reply.code(201).send({
+      project,
+      ...(backupPath ? { backupPath } : {}),
+    });
+  });
 
   app.post("/api/projects", async (request, reply) => {
     const project = await registry.add(projectSourceSchema.parse(request.body));
     return reply.code(201).send({ project });
+  });
+
+  app.patch("/api/app-state", async (request) => ({
+    state: await registry.updateState(appStateBodySchema.parse(request.body)),
+  }));
+
+  app.delete("/api/projects/:id", async (request) => {
+    const { id } = projectParamsSchema.parse(request.params);
+    return { project: await registry.remove(id) };
   });
 
   app.get("/api/files", async (request) => {
@@ -152,7 +250,7 @@ export async function createWebApp(options: WebAppOptions = {}) {
 
   app.post("/api/build", async (request) => {
     const body = buildBodySchema.parse(request.body);
-    const { config } = await registry.resolve(body.projectId);
+    const { config, stateRoot } = await registry.resolve(body.projectId);
     const source = resolveInside(config.resolvedSourceRoot, body.file, "Source file");
     return {
       result: await builder.build(
@@ -163,6 +261,7 @@ export async function createWebApp(options: WebAppOptions = {}) {
           imageSeed: body.imageSeed,
           rewriteInstruction: body.rewriteInstruction,
           aiImagePrompt: body.aiImagePrompt,
+          stateRoot,
         }),
       ),
     };
@@ -170,7 +269,7 @@ export async function createWebApp(options: WebAppOptions = {}) {
 
   app.post("/api/build-directory", async (request) => {
     const body = batchBodySchema.parse(request.body);
-    const { config } = await registry.resolve(body.projectId);
+    const { config, stateRoot } = await registry.resolve(body.projectId);
     const directory = resolveInside(config.resolvedSourceRoot, body.directory, "Source directory");
     return {
       result: await batchBuilder.buildDirectory(
@@ -180,6 +279,7 @@ export async function createWebApp(options: WebAppOptions = {}) {
           imageSeed: body.imageSeed,
           rewriteInstruction: body.rewriteInstruction,
           aiImagePrompt: body.aiImagePrompt,
+          stateRoot,
         }),
       ),
     };
@@ -192,9 +292,9 @@ export async function createWebApp(options: WebAppOptions = {}) {
 
   app.post("/api/watch/start", async (request) => {
     const body = watchBodySchema.parse(request.body);
-    const { config } = await registry.resolve(body.projectId);
+    const { config, stateRoot } = await registry.resolve(body.projectId);
     const directory = resolveInside(config.resolvedSourceRoot, body.directory, "Watch directory");
-    return { watch: await watchController.start(body.projectId, directory) };
+    return { watch: await watchController.start(body.projectId, directory, { stateRoot }) };
   });
 
   app.post("/api/watch/stop", async (request) => {
@@ -206,9 +306,9 @@ export async function createWebApp(options: WebAppOptions = {}) {
     const projects = projectId
       ? [await registry.resolve(projectId)]
       : await Promise.all((await registry.entries()).map((entry) => registry.resolve(entry.id)));
-    return projects.map(({ source, config }) => ({
+    return projects.map(({ source, stateRoot }) => ({
       projectId: source.id,
-      stateRoot: resolvePipelineStateRoot(config.projectRoot),
+      stateRoot,
     }));
   }
 
@@ -260,6 +360,43 @@ export async function createWebApp(options: WebAppOptions = {}) {
     } catch {
       return reply.code(404).send({ error: "LOG_NOT_FOUND", message: `No log for job ${id}` });
     }
+  });
+
+  app.get("/api/jobs/:id/output", async (request, reply) => {
+    const { id } = jobParamsSchema.parse(request.params);
+    const query = z.object({ project: z.string().min(1) }).parse(request.query);
+    const job = await findJob(id, query.project);
+    if (job.manifest.state !== "complete") {
+      return reply.code(409).send({
+        error: "JOB_NOT_COMPLETE",
+        message: `Job ${id} is ${job.manifest.state}, not complete`,
+      });
+    }
+    if (
+      job.manifest.stages.verify.status !== "completed" ||
+      job.manifest.stages.install.status !== "completed" ||
+      !job.manifest.artifacts.verification ||
+      !job.manifest.artifacts.outputPdf
+    ) {
+      return reply.code(409).send({
+        error: "JOB_NOT_VERIFIED",
+        message: `Job ${id} has no completed PDF verification and install evidence`,
+      });
+    }
+    const { config } = await registry.resolve(job.projectId);
+    const outputPath = path.resolve(job.manifest.outputPath);
+    const [canonicalOutputRoot, canonicalOutputPath] = await Promise.all([
+      realpath(config.resolvedOutputRoot),
+      realpath(outputPath),
+    ]);
+    if (!isWithin(canonicalOutputRoot, canonicalOutputPath)) {
+      throw new Error(`Job output is outside the configured output root: ${outputPath}`);
+    }
+    const filename = path.basename(outputPath);
+    return reply
+      .type("application/pdf")
+      .header("content-disposition", `inline; filename*=UTF-8''${encodeURIComponent(filename)}`)
+      .send(await readFile(canonicalOutputPath));
   });
 
   const clientRoot = options.clientRoot ?? fileURLToPath(new URL("../../client/", import.meta.url));
