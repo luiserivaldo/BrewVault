@@ -13,7 +13,7 @@ otherwise absent from the end-user experience.
 
 That work is split into M10a (linked-vault configuration and a simpler document
 workspace), M10b (managed single-file import/export), and M10c (published
-installers and clean-machine release verification). M10a is complete. The
+installers and clean-machine release verification). M10a and M10b are complete. The
 repository contains verified Linux packaging foundations and native build
 definitions, but it does not yet publish release-grade installers for general
 users. Do not direct nontechnical users to the development commands below as an
@@ -123,6 +123,20 @@ create, or explicitly back up and reset its configuration. Set
 `PIPELINE_SOURCES_CONFIG` to keep the development registry elsewhere, and set
 `PORT` to change the local port. Browser requests cannot escape a project's
 configured source/output roots.
+
+The Open Markdown File branch imports exactly one selected `.md` file into a
+private workspace below OS app data. It copies only uniquely resolved local
+images referenced through standard Markdown or Obsidian image syntax; sibling
+Markdown is never imported. Missing, ambiguous, remote, or unsupported images
+are reported as visible warnings. The original file and assets remain
+unchanged.
+
+Managed workspaces contain private `Source`, `Assets`, and `PDF` directories
+plus a one-document, composition-ready manifest. A completed build can be
+exported only after PDF verification; an existing destination requires a
+separate overwrite confirmation. Removing a managed project offers either
+unregister-and-keep or an explicitly confirmed workspace deletion. Removing a
+linked project only unregisters it and never deletes vault content.
 
 ## Automatic pagination
 
@@ -254,7 +268,7 @@ images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
 the local web control panel, automatic DOM-measured pagination, and explicitly
 enabled bounded text transforms, and native Tauri packaging around the unchanged
-core. M10a (project configuration and simplified workspace) is complete; M10b
-(managed single-file import/export) is next, followed by M10c. See
+core. M10a (project configuration and simplified workspace) and M10b (managed
+single-file import/export) are complete; M10c is next. See
 `MILESTONES.md` for the authoritative tracker and `DEVELOPMENT_HANDOFF.md` for
 developer/agent pickup instructions.

@@ -13,6 +13,27 @@ export async function chooseProjectFolder() {
   });
 }
 
+export async function chooseMarkdownFile() {
+  if (!isDesktopRuntime()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({
+    title: "Open one Markdown file",
+    directory: false,
+    multiple: false,
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  });
+}
+
+export async function choosePdfDestination(defaultPath?: string) {
+  if (!isDesktopRuntime()) return null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({
+    title: "Export verified PDF",
+    ...(defaultPath ? { defaultPath } : {}),
+    filters: [{ name: "PDF document", extensions: ["pdf"] }],
+  });
+}
+
 export async function sendDesktopNotification(title: string, body: string) {
   if (!isDesktopRuntime()) return;
   const { isPermissionGranted, requestPermission, sendNotification } =
