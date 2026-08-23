@@ -136,6 +136,7 @@ async function buildKey(
   sourcePath: string,
   config: ResolvedProjectConfig,
   scannedAssets: string[],
+  options: BatchBuildOptions,
 ) {
   const source = await readFile(sourcePath);
   const document = parseObsidianMarkdown(source.toString("utf8"), sourcePath);
@@ -173,6 +174,8 @@ async function buildKey(
     layout: { template: "5ePHB", ...config.render },
     homebreweryRevision: HOMEBREWERY_REVISION,
     rendererVersion: RENDERER_VERSION,
+    imagePrompt: options.imagePrompt ?? null,
+    imageSeed: options.imageSeed ?? null,
   };
   return createHash("sha256").update(JSON.stringify(keyMaterial)).digest("hex");
 }
@@ -195,13 +198,21 @@ export interface BatchResult {
   counts: Record<BatchFileStatus, number>;
 }
 
+export interface BatchBuildOptions {
+  imagePrompt?: string;
+  imageSeed?: number;
+}
+
 export class BatchBuildService {
   constructor(
     private readonly builder: BatchBuilder = new BuildService(),
     private readonly scanHooks: ScanHooks = {},
   ) {}
 
-  async buildDirectory(directoryArgument: string): Promise<BatchResult> {
+  async buildDirectory(
+    directoryArgument: string,
+    options: BatchBuildOptions = {},
+  ): Promise<BatchResult> {
     const directory = path.resolve(directoryArgument);
     const config = await findProjectConfig(path.join(directory, ".batch-source.md"));
     if (!config) {
@@ -220,14 +231,18 @@ export class BatchBuildService {
       const relative = path.relative(config.resolvedSourceRoot, sourcePath);
       const outputPath = path.join(config.resolvedOutputRoot, relative.replace(/\.md$/i, ".pdf"));
       try {
-        const key = await buildKey(sourcePath, config, scan.assets);
+        const key = await buildKey(sourcePath, config, scan.assets, options);
         const cacheId = relative.split(path.sep).join("/");
         const cached = cache.entries[cacheId];
         if (cached?.key === key && cached.outputPath === outputPath && (await exists(outputPath))) {
           files.push({ sourcePath, outputPath, status: "unchanged" });
           continue;
         }
-        const result = await this.builder.build(sourcePath, outputPath, { identity: key });
+        const result = await this.builder.build(sourcePath, outputPath, {
+          identity: key,
+          ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
+          ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+        });
         cache.entries[cacheId] = {
           key,
           outputPath,

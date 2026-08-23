@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { minimatch } from "minimatch";
 import { z } from "zod";
+import { comfyUiConfigSchema } from "@homebrew-pipeline/images";
 
 const secretKey = /api[_-]?key|token|secret|password/i;
 
@@ -30,7 +31,7 @@ export const projectConfigSchema = z
       })
       .default({ paper: "letter", autoPaginate: false }),
     images: z
-      .object({ provider: z.literal("manual").default("manual") })
+      .union([z.object({ provider: z.literal("manual") }).strict(), comfyUiConfigSchema])
       .default({ provider: "manual" }),
   })
   .strict()
@@ -51,6 +52,7 @@ export interface ResolvedProjectConfig extends ProjectConfig {
   resolvedSourceRoot: string;
   resolvedOutputRoot: string;
   resolvedAssetRoots: string[];
+  resolvedWorkflowPath?: string;
 }
 
 function resolveInside(projectRoot: string, configuredPath: string, field: string) {
@@ -74,7 +76,7 @@ export async function loadProjectConfig(configPath: string): Promise<ResolvedPro
   }
   const config = projectConfigSchema.parse(parsed);
   const projectRoot = path.dirname(path.dirname(path.resolve(configPath)));
-  return {
+  const resolved = {
     ...config,
     configPath: path.resolve(configPath),
     projectRoot,
@@ -84,6 +86,12 @@ export async function loadProjectConfig(configPath: string): Promise<ResolvedPro
       resolveInside(projectRoot, root, "assetRoots"),
     ),
   };
+  return config.images.provider === "comfyui"
+    ? {
+        ...resolved,
+        resolvedWorkflowPath: resolveInside(projectRoot, config.images.workflow, "images.workflow"),
+      }
+    : resolved;
 }
 
 export async function findProjectConfig(

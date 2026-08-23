@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ManualImageProvider, resolveDocumentImages } from "@homebrew-pipeline/images";
+import {
+  ComfyUiImageProvider,
+  ComfyUiProviderError,
+  ManualImageProvider,
+  resolveDocumentImages,
+  type ImageProvider,
+} from "@homebrew-pipeline/images";
 import {
   parseObsidianMarkdown,
   serializeHomebrewery,
@@ -39,6 +45,8 @@ export interface BuildResult {
 
 export interface BuildOptions {
   identity?: string;
+  imagePrompt?: string;
+  imageSeed?: number;
 }
 
 function sha256(contents: string | Buffer) {
@@ -119,10 +127,9 @@ export class BuildService {
     const existing = await JobStore.findResumable(stateRoot, sourcePath, outputPath);
     const jobId = existing
       ? path.basename(existing.jobRoot)
-      : sha256(`${sourcePath}\0${sourceHash}\0${outputPath}\0${options.identity ?? ""}`).slice(
-          0,
-          24,
-        );
+      : sha256(
+          `${sourcePath}\0${sourceHash}\0${outputPath}\0${options.identity ?? ""}\0${options.imagePrompt ?? ""}\0${options.imageSeed ?? ""}`,
+        ).slice(0, 24);
     const store =
       existing ??
       (await JobStore.openOrCreate(stateRoot, {
@@ -131,6 +138,7 @@ export class BuildService {
         sourceDisplayPath: sourceRelative ?? path.basename(sourcePath),
         sourceSha256: sourceHash,
         outputPath,
+        imageProvider: project?.images.provider ?? "manual",
       }));
 
     return store.withLock(async () => {
@@ -159,14 +167,53 @@ export class BuildService {
           ),
         );
         const assetRoot = store.resolveArtifact("art/assets");
-        const resolved = project?.markdown.obsidian
-          ? await resolveDocumentImages(document, new ManualImageProvider(), {
-              sourceFile: sourcePath,
-              projectRoot: project.projectRoot,
-              assetRoots: project.resolvedAssetRoots,
-              destinationRoot: assetRoot,
-            })
-          : document;
+        let provider: ImageProvider = new ManualImageProvider();
+        if (project?.images.provider === "comfyui") {
+          if (!options.imagePrompt) {
+            throw new PipelineError(
+              "COMFYUI_INVALID_WORKFLOW",
+              "ComfyUI builds require --image-prompt",
+              { jobId, component: "comfyui-provider", stage: "assets", logPath: store.logPath },
+            );
+          }
+          provider = new ComfyUiImageProvider({
+            config: project.images,
+            workflowPath: project.resolvedWorkflowPath!,
+            prompt: options.imagePrompt,
+            ...(options.imageSeed === undefined ? {} : { seed: options.imageSeed }),
+            resumeStatePath: store.resolveArtifact("art/comfyui/resume.json"),
+          });
+          const imageCount = document.children.filter((node) => node.type === "image").length;
+          if (imageCount > 1) {
+            throw new PipelineError(
+              "COMFYUI_INVALID_WORKFLOW",
+              "M6 accepts one generated image embed per build because the CLI supplies one manual prompt",
+              { jobId, component: "comfyui-provider", stage: "assets", logPath: store.logPath },
+            );
+          }
+        }
+        let resolved: DocumentIr;
+        try {
+          resolved = project
+            ? await resolveDocumentImages(document, provider, {
+                sourceFile: sourcePath,
+                projectRoot: project.projectRoot,
+                assetRoots: project.resolvedAssetRoots,
+                destinationRoot: assetRoot,
+              })
+            : document;
+        } catch (error) {
+          if (error instanceof ComfyUiProviderError) {
+            throw new PipelineError(error.code, error.message, {
+              jobId,
+              component: "comfyui-provider",
+              stage: "assets",
+              logPath: store.logPath,
+              cause: error,
+            });
+          }
+          throw error;
+        }
         return {
           resolvedDocument: await store.writeArtifact(
             "document/resolved.json",

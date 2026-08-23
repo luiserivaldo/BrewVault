@@ -42,6 +42,10 @@ npm exec -- homebrew-pipeline doctor
 # Build one Markdown file
 npm exec -- homebrew-pipeline build path/to/note.md --output output/note.pdf
 
+# Build with a project-configured ComfyUI provider and manual prompt
+npm exec -- homebrew-pipeline build path/to/note.md \
+  --image-prompt "A brass owl in an enchanted orchard" --image-seed 42
+
 # Recursively build a configured project; unchanged files skip rendering
 npm exec -- homebrew-pipeline build-dir path/to/project
 
@@ -82,10 +86,22 @@ This checkout can register a local practical vault through ignored
 are development conveniences, not part of the shared application contract.
 Any compatible external vault can be used.
 
+## Optional ComfyUI images
+
+Set `images.provider` to `comfyui` in project configuration, point it to an
+API-format workflow below the project root, and identify the prompt, seed,
+and filename-prefix node IDs. The CLI requires a manual `--image-prompt`;
+no LLM is involved. Submission state is durable, so restarting a build that
+was interrupted during polling resumes its existing ComfyUI prompt. See
+`workflows/comfyui/README.md` for the configuration contract. M6 supports one
+generated Obsidian image embed per build, matching its one-manual-prompt CLI
+contract.
+
 ## Project status
 
-Milestones M0–M4.5 are complete: repository/toolchain, deterministic
+Milestones M0–M4.5 and M6 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
 images, durable recoverable jobs, cached batch builds, and independently
-reproduced clean-clone onboarding. M6 ComfyUI integration is next. See
-`MILESTONES.md` for the authoritative tracker.
+reproduced clean-clone onboarding, plus optional durable ComfyUI image
+generation. M7's local web control panel is next. See `MILESTONES.md` for the
+authoritative tracker.

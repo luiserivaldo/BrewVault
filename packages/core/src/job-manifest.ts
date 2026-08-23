@@ -67,7 +67,10 @@ export const jobManifestSchema = z
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     options: z
-      .object({ imageProvider: z.literal("manual"), rewriteProvider: z.literal("none") })
+      .object({
+        imageProvider: z.enum(["manual", "comfyui"]),
+        rewriteProvider: z.literal("none"),
+      })
       .strict(),
     stages: z.object(
       Object.fromEntries(JOB_STAGES.map((stage) => [stage, stageStateSchema])) as Record<
@@ -88,6 +91,7 @@ export function createJobManifest(input: {
   sourceDisplayPath: string;
   sourceSha256: string;
   outputPath: string;
+  imageProvider?: "manual" | "comfyui";
 }): JobManifest {
   const timestamp = new Date().toISOString();
   const stages = Object.fromEntries(
@@ -105,7 +109,7 @@ export function createJobManifest(input: {
     state: "pending",
     createdAt: timestamp,
     updatedAt: timestamp,
-    options: { imageProvider: "manual", rewriteProvider: "none" },
+    options: { imageProvider: input.imageProvider ?? "manual", rewriteProvider: "none" },
     stages,
     artifacts: {},
   });

@@ -5,6 +5,7 @@ export { BatchBuildService, scanProjectDirectory } from "./batch-service.js";
 export type {
   BatchFileResult,
   BatchFileStatus,
+  BatchBuildOptions,
   BatchResult,
   ProjectScan,
   ScanHooks,

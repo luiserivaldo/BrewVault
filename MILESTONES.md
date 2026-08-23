@@ -54,7 +54,7 @@ milestone that depends on work sequenced after it.
 | 4 | 3 | Job engine and recovery | `DONE` | 1 |
 | 5 | 4 | Batch build and cache | `DONE` | 2, 3 |
 | 6 | 4.5 | Onboarding and environment integrity | `DONE` | 4 |
-| 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 4.5 |
+| 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `DONE` | 4.5 |
 | 8 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4.5 |
 | 9 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
 | 10 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
@@ -524,12 +524,12 @@ milestone should be a pure addition — if it turns into a refactor of M2's
 code, that's a signal the M2 interface wasn't cut at the right seam.
 
 **Deliverables**
-- [ ] ComfyUI `ImageProvider` implementation: health check, workflow load +
+- [x] ComfyUI `ImageProvider` implementation: health check, workflow load +
       schema validation, node mutation, submit, poll, bounded timeout +
       resume, download, checksum, verify, install
-- [ ] ComfyUI configuration schema (url, workflow path, timeout) — Zod
+- [x] ComfyUI configuration schema (url, workflow path, timeout) — Zod
       validated
-- [ ] `COMFYUI_UNAVAILABLE` / `COMFYUI_TIMEOUT` / `COMFYUI_INVALID_WORKFLOW`
+- [x] `COMFYUI_UNAVAILABLE` / `COMFYUI_TIMEOUT` / `COMFYUI_INVALID_WORKFLOW`
       wired to the Milestone 3 error taxonomy
 
 **Reusable from prior scaffold:** `comfyui-client`'s `mutateGraph()` is
@@ -550,8 +550,17 @@ verified.
 - Killing the process mid-poll and restarting resumes rather than
   resubmitting a duplicate job
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** The existing M2 provider boundary remains intact. A
+project-selected ComfyUI provider now validates API-format workflows and
+configuration, injects the manual prompt/seed/output prefix, performs health,
+submit, poll, download, signature, checksum, and atomic-install steps, and
+persists the remote prompt ID before polling. A restart validates the saved
+request identity and resumes that prompt. M6 deliberately supports one
+generated image embed per build because its CLI contract supplies one manual
+prompt. A contract-faithful loopback service verified the full protocol and
+an actual SIGKILL/restart without duplicate submission; live GPU/model
+compatibility remains an explicitly tracked environmental check.
 
 ---
 
@@ -668,12 +677,19 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       integration imports `shared/markdown.js` directly and the native and
       Docker acceptance builds passed without starting the Homebrewery server
       or any database.]
-- [ ] **ComfyUI submit/poll/download logic is untested against a live
-      instance** (prior scaffold wrote it against API docs only). Resolve
-      in Milestone 6.
+- [ ] **Live ComfyUI GPU/model compatibility remains unverified.** M6's
+      network protocol and recovery acceptance is covered by a faithful
+      loopback API service, including actual process termination and restart
+      with no duplicate submission. Validate the configured workflow against
+      a live ComfyUI installation when one is available.
 - [x] **Docker parity for the renderer.** [RESOLVED: Compose built the image,
       reported Chromium and Poppler present, and produced structurally
       equivalent output with an identical extracted-text SHA-256.]
+- [ ] **GitHub SSH push unavailable to Codex execution environment.**
+      `git push origin main` returned `Permission denied (publickey)` and no
+      SSH agent socket is visible. Local `main` and `origin/main` currently
+      resolve to the same commit, but remote reachability cannot be verified.
+      Retry after each milestone and push once credentials are exposed.
 
 ---
 
@@ -847,3 +863,28 @@ What's left / where to pick up: M6 ComfyUI provider integration behind the
 existing `ImageProvider` interface. CI remains a useful separate follow-up,
 not an M4.5 blocker.
 Any new entries added to "Open risks" above: none.
+
+### 2026-08-23 — Milestone 6 implementation
+Status change: `M6: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: added the optional ComfyUI provider behind M2's existing
+`ImageProvider`; strict configuration/workflow validation; deterministic graph
+mutation; health, submit, poll, timeout, download, verification, checksum, and
+atomic install behavior; durable prompt-ID resume state; manual prompt/seed CLI
+options for single and batch builds; cache/job identity coverage; and exact M3
+error-code mapping. Documented setup and the one-generated-image M6 scope.
+What was verified (tests run, commands executed): `npm run typecheck`, `npm
+run lint`, 20 unit tests, and five integration tests. A loopback
+ComfyUI-compatible server exercised the full protocol and BuildService/IR path.
+A child process was actually sent SIGKILL after durable submission; its restart
+finished the same remote prompt with exactly one submission. `docker compose
+build app` also completed a clean install, Chromium setup, and workspace build.
+The final restricted-sandbox integration attempt was denied loopback binds
+(`listen EPERM`); the unchanged suite passed 5/5 immediately when granted its
+required loopback permission.
+What's left / where to pick up: M7 functional local web UI. Live ComfyUI
+GPU/model compatibility is not claimed; validate it when a suitable service is
+available. The automated protocol and recovery acceptance criteria are met.
+Any new entries added to "Open risks" above: live ComfyUI compatibility was
+narrowed to its remaining environmental check. GitHub SSH push is unavailable
+because this execution environment exposes neither a usable key nor SSH agent;
+retry after every milestone.

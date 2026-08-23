@@ -44,20 +44,35 @@ program
   .description("Render one Markdown file to a verified Letter PDF")
   .argument("<file>", "Markdown source file")
   .option("-o, --output <file>", "PDF output path")
-  .action(async (file: string, options: { output?: string }) => {
-    const result = await buildDocument(file, options.output);
-    console.log(`Built ${result.outputPath}`);
-    console.log(
-      `Verified ${result.verification.pageCount} Letter page(s), ${result.verification.text.length} extracted characters`,
-    );
-  });
+  .option("--image-prompt <text>", "Manual prompt for a configured ComfyUI provider")
+  .option("--image-seed <number>", "Deterministic ComfyUI seed", (value) => Number(value))
+  .action(
+    async (
+      file: string,
+      options: { output?: string; imagePrompt?: string; imageSeed?: number },
+    ) => {
+      const result = await buildDocument(file, options.output, {
+        ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
+        ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+      });
+      console.log(`Built ${result.outputPath}`);
+      console.log(
+        `Verified ${result.verification.pageCount} Letter page(s), ${result.verification.text.length} extracted characters`,
+      );
+    },
+  );
 
 program
   .command("build-dir")
   .description("Build every included Markdown file under a directory")
   .argument("<directory>", "Project source directory")
-  .action(async (directory: string) => {
-    const result = await buildDirectory(directory);
+  .option("--image-prompt <text>", "Manual prompt for a configured ComfyUI provider")
+  .option("--image-seed <number>", "Deterministic ComfyUI seed", (value) => Number(value))
+  .action(async (directory: string, options: { imagePrompt?: string; imageSeed?: number }) => {
+    const result = await buildDirectory(directory, {
+      ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
+      ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+    });
     if (result.counts.failed > 0) process.exitCode = 1;
   });
 

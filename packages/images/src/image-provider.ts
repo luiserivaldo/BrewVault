@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, open, readFile, readdir, rename, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import type { DocumentIr, ImageNode } from "@homebrew-pipeline/markdown";
 
@@ -50,31 +50,27 @@ async function walkImages(root: string): Promise<string[]> {
   return files;
 }
 
-async function validateImage(filePath: string) {
-  const extension = path.extname(filePath).toLowerCase();
+export function validateImageContents(contents: Buffer, filename: string) {
+  const extension = path.extname(filename).toLowerCase();
   if (!SUPPORTED_EXTENSIONS.has(extension))
     throw new Error(`Unsupported image format: ${extension}`);
-  const handle = await open(filePath, "r");
-  try {
-    const buffer = Buffer.alloc(16);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const header = buffer.subarray(0, bytesRead);
-    const valid =
-      (extension === ".png" &&
-        header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) ||
-      ((extension === ".jpg" || extension === ".jpeg") &&
-        header.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) ||
-      (extension === ".gif" &&
-        ["GIF87a", "GIF89a"].includes(header.subarray(0, 6).toString("ascii"))) ||
-      (extension === ".webp" &&
-        header.subarray(0, 4).toString("ascii") === "RIFF" &&
-        header.subarray(8, 12).toString("ascii") === "WEBP") ||
-      (extension === ".svg" &&
-        /<svg[\s>]/i.test((await readFile(filePath, "utf8")).slice(0, 2048)));
-    if (!valid) throw new Error(`Image contents do not match supported format: ${filePath}`);
-  } finally {
-    await handle.close();
-  }
+  const header = contents.subarray(0, 16);
+  const valid =
+    (extension === ".png" &&
+      header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) ||
+    ((extension === ".jpg" || extension === ".jpeg") &&
+      header.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) ||
+    (extension === ".gif" &&
+      ["GIF87a", "GIF89a"].includes(header.subarray(0, 6).toString("ascii"))) ||
+    (extension === ".webp" &&
+      header.subarray(0, 4).toString("ascii") === "RIFF" &&
+      header.subarray(8, 12).toString("ascii") === "WEBP") ||
+    (extension === ".svg" && /<svg[\s>]/i.test(contents.toString("utf8", 0, 2048)));
+  if (!valid) throw new Error(`Image contents do not match supported format: ${filename}`);
+}
+
+async function validateImage(filePath: string) {
+  validateImageContents(await readFile(filePath), filePath);
 }
 
 function normalizedLookup(value: string) {
