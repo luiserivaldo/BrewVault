@@ -23,6 +23,9 @@ export const homebreweryPaths = {
   phbTheme: path.join(homebreweryRoot, "themes/V3/5ePHB/style.less"),
 } as const;
 
+export const HOMEBREWERY_REVISION = "f88d6fd844863add0d0dde01bea2c6fb069c4bdd";
+export const RENDERER_VERSION = "0.1.0";
+
 interface HomebreweryMarkdown {
   render(markdown: string, pageNumber?: number): string;
 }

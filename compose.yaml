@@ -6,6 +6,7 @@ services:
     environment:
       COMFYUI_URL: ${COMFYUI_URL:-}
       PIPELINE_SOURCE_ROOT: /projects/TheBigVaultOfDnD
+      PIPELINE_STATE_ROOT: /app/output/.homebrew-pipeline
     volumes:
       - type: bind
         source: ${BREWVAULT_SOURCE:?Set BREWVAULT_SOURCE in .env}

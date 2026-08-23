@@ -388,13 +388,13 @@ clearest gap in the prior scaffold (no caching, and a redundant full
 directory scan per file during batch).
 
 **Deliverables**
-- [ ] `homebrew-pipeline build-dir <directory>`: recursive discovery,
+- [x] `homebrew-pipeline build-dir <directory>`: recursive discovery,
       include/exclude globs, single directory scan shared across all files
       in the batch (not re-scanned per file)
-- [ ] Build cache keyed on: source contents + referenced asset hashes +
+- [x] Build cache keyed on: source contents + referenced asset hashes +
       project config + template/layout config + Homebrewery revision +
       renderer version (spec §17) — skip rendering on a cache hit
-- [ ] Summary reporting: per-file `unchanged` / `rebuilt` / `failed`,
+- [x] Summary reporting: per-file `unchanged` / `rebuilt` / `failed`,
       matching spec §17's example output format
 
 **Reusable from prior scaffold:** none of the caching logic exists in the
@@ -410,8 +410,19 @@ not a pattern to repeat).
 - A directory scan happens once per `build-dir` invocation, verifiable by a
   counter/spy in the test, not just by eyeballing runtime
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** `build-dir` performs one recursive project walk per
+invocation, applies configured include/exclude globs, and reuses its asset
+inventory across every cache-key calculation. Keys cover source bytes,
+referenced asset checksums, project and render/layout settings, the exact
+pinned Homebrewery revision, and renderer version. Cache hits require the
+matching output to still exist and bypass `BuildService` entirely. An
+11-document test proves a no-change run makes zero new renderer calls, one
+source edit rebuilds one document, one referenced image edit rebuilds only
+its consumer, and the scan hook fires exactly once on every invocation.
+The practical vault was scanned read-only in one pass: 945 Markdown sources
+and 42 image assets. Docker uses a writable state root under `/app/output`
+while retaining the practical vault's read-only mount.
 
 ---
 
@@ -739,4 +750,24 @@ Separate tests prove a second writer receives `JOB_LOCKED` and a corrupted
 `source.sha256` is reported by field name.
 What's left / where to pick up: Milestone 4 single-scan batch discovery,
 content/config/dependency cache keys, render skipping, and per-file summary.
+Any new entries added to "Open risks" above: none.
+
+### 2026-08-23 — Milestone 4 implementation
+Status change: `M4: NOT STARTED -> DONE`
+What was done: added `build-dir`, single-pass recursive Markdown/image
+discovery with include/exclude rules, a strict atomic cache, full build keys
+(source, referenced assets, config, layout/template, pinned Homebrewery
+revision, renderer version), render-bypassing cache hits, and per-file plus
+aggregate status reporting. Added an explicit writable state-root override
+so Docker keeps manifests and caches outside its read-only source mount.
+What was verified (tests run, commands executed): `npm run typecheck`,
+`npm run lint`, twelve unit tests, three browser-backed integration tests,
+an actual CLI batch run (`rebuilt` then `unchanged`), and the 11-file cache
+acceptance test with renderer and scan spies. A read-only practical-vault
+scan found 945 Markdown sources and 42 images in exactly one scan. The final
+two-page Letter PDF was checked with Poppler, rasterized, and visually
+inspected. The rebuilt Docker image passed `doctor` and reproduced the same
+verified two-page build with the source mount read-only.
+What's left / where to pick up: follow the agreed milestone order in this
+tracker; M6 (ComfyUI provider) is next, followed by M7 and then M5.
 Any new entries added to "Open risks" above: none.

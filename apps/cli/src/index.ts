@@ -2,6 +2,7 @@
 import { Command } from "commander";
 import { PipelineError } from "@homebrew-pipeline/core";
 import { buildDocument } from "./commands/build.js";
+import { buildDirectory } from "./commands/build-dir.js";
 import { runDoctor } from "./commands/doctor.js";
 import { printJob, printJobs } from "./commands/jobs.js";
 
@@ -49,6 +50,15 @@ program
     console.log(
       `Verified ${result.verification.pageCount} Letter page(s), ${result.verification.text.length} extracted characters`,
     );
+  });
+
+program
+  .command("build-dir")
+  .description("Build every included Markdown file under a directory")
+  .argument("<directory>", "Project source directory")
+  .action(async (directory: string) => {
+    const result = await buildDirectory(directory);
+    if (result.counts.failed > 0) process.exitCode = 1;
   });
 
 program.parseAsync().catch((error: unknown) => {

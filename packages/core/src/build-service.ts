@@ -37,6 +37,10 @@ export interface BuildResult {
   stateRoot: string;
 }
 
+export interface BuildOptions {
+  identity?: string;
+}
+
 function sha256(contents: string | Buffer) {
   return createHash("sha256").update(contents).digest("hex");
 }
@@ -52,6 +56,13 @@ function parseJson<T>(contents: Buffer): T {
   return JSON.parse(contents.toString("utf8")) as T;
 }
 
+export function resolvePipelineStateRoot(projectRoot?: string) {
+  return path.resolve(
+    process.env.PIPELINE_STATE_ROOT ??
+      (projectRoot ? path.join(projectRoot, ".homebrew-pipeline") : ".homebrew-pipeline"),
+  );
+}
+
 export class BuildService {
   private readonly renderer: DocumentRenderer;
   private readonly exporter: PdfExporter;
@@ -63,7 +74,11 @@ export class BuildService {
     this.verifier = dependencies.verifier ?? new PopplerPdfVerifier();
   }
 
-  async build(sourceArgument: string, outputArgument?: string): Promise<BuildResult> {
+  async build(
+    sourceArgument: string,
+    outputArgument?: string,
+    options: BuildOptions = {},
+  ): Promise<BuildResult> {
     const sourcePath = path.resolve(sourceArgument);
     if (path.extname(sourcePath).toLowerCase() !== ".md") {
       throw new PipelineError("SOURCE_NOT_FOUND", `Source must be a Markdown file: ${sourcePath}`, {
@@ -99,14 +114,15 @@ export class BuildService {
       : project && sourceRelative
         ? path.join(project.resolvedOutputRoot, sourceRelative.replace(/\.md$/i, ".pdf"))
         : path.resolve("output", `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
-    const stateRoot = project
-      ? path.join(project.projectRoot, ".homebrew-pipeline")
-      : path.resolve(".homebrew-pipeline");
+    const stateRoot = resolvePipelineStateRoot(project?.projectRoot);
     const sourceHash = sha256(source);
     const existing = await JobStore.findResumable(stateRoot, sourcePath, outputPath);
     const jobId = existing
       ? path.basename(existing.jobRoot)
-      : sha256(`${sourcePath}\0${sourceHash}\0${outputPath}`).slice(0, 24);
+      : sha256(`${sourcePath}\0${sourceHash}\0${outputPath}\0${options.identity ?? ""}`).slice(
+          0,
+          24,
+        );
     const store =
       existing ??
       (await JobStore.openOrCreate(stateRoot, {

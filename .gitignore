@@ -4,6 +4,7 @@ output/
 tmp/
 **/.homebrew-pipeline/jobs/
 **/.homebrew-pipeline/cache/
+**/PDF/
 .env
 config/sources.local.json
 *.log

@@ -1,6 +1,14 @@
 export const PIPELINE_VERSION = "0.1.0";
-export { BuildService } from "./build-service.js";
-export type { BuildResult, BuildServiceDependencies } from "./build-service.js";
+export { BuildService, resolvePipelineStateRoot } from "./build-service.js";
+export type { BuildOptions, BuildResult, BuildServiceDependencies } from "./build-service.js";
+export { BatchBuildService, scanProjectDirectory } from "./batch-service.js";
+export type {
+  BatchFileResult,
+  BatchFileStatus,
+  BatchResult,
+  ProjectScan,
+  ScanHooks,
+} from "./batch-service.js";
 export { PipelineError, PIPELINE_ERROR_CODES } from "./errors.js";
 export type { PipelineErrorCode } from "./errors.js";
 export { JobStore, listJobManifests } from "./job-store.js";
