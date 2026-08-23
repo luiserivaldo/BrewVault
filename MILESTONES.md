@@ -1304,3 +1304,10 @@ export, and keep/delete removal.
 Any new entries added to "Open risks" above: this host's missing native Tauri
 development headers; see `reports/M10A_COMPLETION_REPORT.md`. No practical-vault
 files were changed.
+Commit/push result: feature commit `b63a0d0` merged to local `develop` as
+`22160d4` and local `main` as `d6d4df2`; annotated tag `m10a-complete` points to
+the main merge. `git push origin develop main m10a-complete` failed because the
+HTTPS remote has no available username/credential helper. A credential-free SSH
+fallback was verified against GitHub's published Ed25519 host key and failed
+with `Permission denied (publickey)`. Local history is complete; remote refs
+remain at `1127063` until the repository owner restores authentication.
