@@ -12,6 +12,8 @@ export type {
 } from "./batch-service.js";
 export { PipelineError, PIPELINE_ERROR_CODES } from "./errors.js";
 export type { PipelineErrorCode } from "./errors.js";
+export { ExportService } from "./export-service.js";
+export type { ExportResult } from "./export-service.js";
 export { JobStore, listJobManifests } from "./job-store.js";
 export { JOB_STAGES, artifactReferenceSchema, jobManifestSchema } from "./job-manifest.js";
 export type { ArtifactReference, JobManifest, JobStage } from "./job-manifest.js";
@@ -29,6 +31,17 @@ export type {
   ProjectConfigInspection,
   ProjectConfigInspectionStatus,
 } from "./project-config-service.js";
+export {
+  ManagedWorkspaceService,
+  managedWorkspaceManifestSchema,
+  managedWorkspaceWarningSchema,
+} from "./managed-workspace-service.js";
+export type {
+  ImportManagedFileInput,
+  ImportedManagedWorkspace,
+  ManagedWorkspaceManifest,
+  ManagedWorkspaceWarning,
+} from "./managed-workspace-service.js";
 export { ProjectRegistry, projectSourceSchema, sourceRegistrySchema } from "./project-registry.js";
 export type {
   ProjectRegistryState,

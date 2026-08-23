@@ -318,6 +318,11 @@ describe("M10a onboarding API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toContain("application/pdf");
     expect(response.rawPayload).toEqual(Buffer.from("%PDF-preview"));
+
+    await writeFile(outputPath, Buffer.from("%PDF-changed"));
+    const changed = await app.inject({ url: `/api/jobs/${id}/output?project=fixture` });
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json().error).toBe("JOB_OUTPUT_CHANGED");
     await app.close();
   });
 });

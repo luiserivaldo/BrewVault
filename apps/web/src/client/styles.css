@@ -373,6 +373,15 @@ button.secondary {
 button.secondary:hover {
   background: #e8e6de;
 }
+button.danger {
+  color: var(--red);
+  background: transparent;
+  border-color: #c99890;
+}
+button.danger:hover:not(:disabled) {
+  color: white;
+  background: var(--red);
+}
 
 .form-grid {
   display: grid;
@@ -583,6 +592,35 @@ textarea:focus {
 .disabled-option {
   margin-top: 8px;
   opacity: 0.72;
+}
+.managed-option {
+  display: grid;
+  gap: 12px;
+  background: #edf1e9;
+  border-color: #cad5c7;
+}
+.managed-option p {
+  margin-bottom: 0;
+}
+.warning-list {
+  padding: 15px;
+  color: #713f28;
+  background: #f8eee4;
+  border: 1px solid #e5c9af;
+  border-radius: 5px;
+}
+.warning-list p {
+  margin: 8px 0 0;
+  color: inherit;
+}
+.export-controls {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  margin-top: 18px;
+}
+.export-controls label {
+  flex: 1;
 }
 .warning-callout {
   color: #713f28;

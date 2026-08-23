@@ -84,7 +84,7 @@ milestone that depends on work sequenced after it.
 | 10 | 8 | Optional AI transforms | `DONE` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `DONE` | 4.5, 6, 7 |
 | 12 | 10a | Project config service + simplified workspace UI | `DONE` | 7, 9 |
-| 13 | 10b | Managed single-file import and export | `NOT STARTED` | 10a |
+| 13 | 10b | Managed single-file import and export | `DONE` | 10a |
 | 14 | 10c | Installer packaging, release pipeline, clean-VM verification | `NOT STARTED` | 10a, 10b |
 
 **Milestone 10 is split into 10a/10b/10c.** The original combined draft had
@@ -810,20 +810,20 @@ sibling directory as a project, then export the verified result from BrewVault.
 
 **Deliverables**
 
-- [ ] `ManagedWorkspaceService.importFile()`: create an isolated OS app-data
+- [x] `ManagedWorkspaceService.importFile()`: create an isolated OS app-data
       workspace, copy only the selected Markdown file, copy uniquely resolved
       local assets referenced by Obsidian or standard Markdown image syntax,
       and return visible unresolved/ambiguous/remote/unsupported warnings
-- [ ] Private `Source`/`Assets`/`PDF` config plus a versioned workspace manifest
+- [x] Private `Source`/`Assets`/`PDF` config plus a versioned workspace manifest
       with a one-entry `documents` array ready for later composition
-- [ ] `ExportService`: export only a completed verified job through a native
+- [x] `ExportService`: export only a completed verified job through a native
       save destination; require explicit confirmation before overwriting
-- [ ] API: `POST /api/workspaces/import-file` and
+- [x] API: `POST /api/workspaces/import-file` and
       `POST /api/jobs/:id/export`; reuse M10a's verified output endpoint
-- [ ] Managed removal choices: unregister while keeping workspace files, or
+- [x] Managed removal choices: unregister while keeping workspace files, or
       explicitly delete the isolated workspace. Linked removal never deletes
       vault content.
-- [ ] Complete the first-run Open Markdown File branch.
+- [x] Complete the first-run Open Markdown File branch.
 
 **Acceptance criteria**
 
@@ -841,8 +841,21 @@ sibling directory as a project, then export the verified result from BrewVault.
 **Non-goal:** ordered multi-document composition. The manifest avoids a later
 workspace migration, but M10b imports one document per workspace.
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** Completed 2026-08-24. `ManagedWorkspaceService` imports one
+selected Markdown file into private app-data `Source`/`Assets`/`PDF`
+directories, uses the Markdown AST to find standard and Obsidian images, copies
+only uniquely resolved supported local assets, rewrites the managed copy, and
+persists visible warnings plus a one-document manifest. `ExportService`
+requires completed verification/install evidence, rechecks the installed PDF
+digest, and atomically exports with separate overwrite confirmation. Managed
+removal has confirmed keep/delete choices; linked projects remain
+unregister-only. The Open Markdown File wizard, native picker/save seams,
+preview/export, and Advanced project controls passed 56 unit/API tests, all 8
+real-render integration tests, and a production browser import/build/preview/
+export run. Original source/assets stayed byte-identical and sibling Markdown
+was absent. Rust formatting passed. See `reports/M10B_COMPLETION_REPORT.md`.
+Next: branch `feature/m10c-installer-release` from the completed M10b baseline.
 
 ---
 
@@ -1311,3 +1324,26 @@ HTTPS remote has no available username/credential helper. A credential-free SSH
 fallback was verified against GitHub's published Ed25519 host key and failed
 with `Permission denied (publickey)`. Local history is complete; remote refs
 remain at `1127063` until the repository owner restores authentication.
+
+### 2026-08-24 — Milestone 10b implementation
+Status change: `M10b: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: added AST-derived standard/Obsidian image discovery, isolated
+one-file app-data workspaces, typed import warnings, a versioned one-document
+manifest, digest-rechecked atomic PDF export, verified-preview rechecking,
+managed keep/delete removal, and the complete native/web Open Markdown File and
+Save PDF flows. Linked projects remain unregister-only.
+What was verified (tests run, commands executed): Node 26.7/npm 11 typecheck,
+lint, formatting, 56 unit/API tests, and all 8 real-render integration tests
+passed. Rust 1.98 formatting passed. A production browser run imported one file
+from a path with spaces, displayed a remote-image warning, built and previewed a
+real verified PDF, exported a valid one-page PDF, and exposed separate managed
+keep/delete actions. Direct inspection proved sibling Markdown absent and
+original source/assets byte-identical. The restricted integration attempt was
+denied temporary loopback binds; the unchanged suite passed 8/8 with the
+required permission.
+What's left / where to pick up: merge/tag/push M10b, then create
+`feature/m10c-installer-release` from the completed baseline. M10c owns startup
+recovery, packaged runtime diagnostics, Windows/Linux protected release gates,
+public artifacts, and clean-machine evidence.
+Any new entries added to "Open risks" above: none. The existing GitHub
+authentication and native Linux Tauri-header limitations remain recorded.

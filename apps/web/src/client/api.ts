@@ -47,6 +47,23 @@ export interface Bootstrap {
   diagnostics: Record<string, unknown>;
 }
 
+export interface ManagedWorkspaceWarning {
+  code: "remote-image" | "unsupported-image" | "unresolved-image" | "ambiguous-image";
+  reference: string;
+  message: string;
+}
+
+export interface ImportedManagedWorkspace {
+  workspaceId: string;
+  workspaceRoot: string;
+  configPath: string;
+  sourceFile: string;
+  manifest: {
+    documents: Array<{ sourceFile: string; outputFile: string; originalName: string }>;
+    warnings: ManagedWorkspaceWarning[];
+  };
+}
+
 export interface JobManifest {
   id: string;
   state: "pending" | "running" | "failed" | "complete";
@@ -120,10 +137,20 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
-  removeProject: (id: string) =>
-    request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+  importManagedFile: (input: { sourcePath: string; id?: string; displayName?: string }) =>
+    request<{ project: Project; workspace: ImportedManagedWorkspace }>(
+      "/api/workspaces/import-file",
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  removeProject: (id: string, mode?: "keep" | "delete", confirmed?: boolean) =>
+    request<{ project: Project; workspaceDisposition: "unregistered" | "kept" | "deleted" }>(
+      `/api/projects/${encodeURIComponent(id)}${
+        mode ? `?mode=${mode}&confirmed=${confirmed ? "true" : "false"}` : ""
+      }`,
+      {
+        method: "DELETE",
+      },
+    ),
   files: (project: string) =>
     request<{ files: string[] }>(`/api/files?project=${encodeURIComponent(project)}`),
   build: (input: {
@@ -174,4 +201,20 @@ export const api = {
     request<{ log: string }>(`/api/jobs/${id}/log?project=${encodeURIComponent(project)}`),
   outputUrl: (id: string, project: string) =>
     `/api/jobs/${encodeURIComponent(id)}/output?project=${encodeURIComponent(project)}`,
+  exportJob: (
+    id: string,
+    input: {
+      projectId: string;
+      destinationPath: string;
+      overwriteConfirmed: boolean;
+    },
+  ) =>
+    request<{
+      result:
+        | { status: "confirmation-required"; destinationPath: string }
+        | { status: "exported"; destinationPath: string; sha256: string; size: number };
+    }>(`/api/jobs/${encodeURIComponent(id)}/export`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 };

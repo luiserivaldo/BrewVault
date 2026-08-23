@@ -10,9 +10,9 @@ checked-in files—not prior chat history—as the source of truth.
 3. `STARTING_TECHNICAL_SPEC.md` for architecture and safety constraints.
 4. The package README nearest the code being changed.
 
-Do not redo M0–M10a. The next planned work is M10b: managed single-file import,
-verified export, and keep/delete managed-workspace removal. M10c owns
-installers, release publication, and clean-machine verification.
+Do not redo M0–M10b. The next planned work is M10c: installer startup and
+recovery, packaged diagnostics, protected Windows/Linux release publication,
+and clean-machine verification. Public macOS packaging remains out of scope.
 
 ## Non-negotiable architecture
 
