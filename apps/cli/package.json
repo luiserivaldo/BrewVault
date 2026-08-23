@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "homebrew-pipeline": "dist/index.js"
+    "homebrew-pipeline": "bin/homebrew-pipeline.js"
   },
   "dependencies": {
     "@homebrew-pipeline/core": "0.1.0",

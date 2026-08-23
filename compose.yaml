@@ -5,12 +5,12 @@ services:
       dockerfile: docker/Dockerfile
     environment:
       COMFYUI_URL: ${COMFYUI_URL:-}
-      PIPELINE_SOURCE_ROOT: /projects/TheBigVaultOfDnD
+      PIPELINE_SOURCE_ROOT: /projects/vault
       PIPELINE_STATE_ROOT: /app/output/.homebrew-pipeline
     volumes:
       - type: bind
         source: ${BREWVAULT_SOURCE:?Set BREWVAULT_SOURCE in .env}
-        target: /projects/TheBigVaultOfDnD
+        target: /projects/vault
         read_only: true
       - type: bind
         source: ./output

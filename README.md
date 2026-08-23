@@ -1,36 +1,92 @@
 # homebrew-pipeline
 
-A deterministic, local-first pipeline for rendering Markdown through a pinned Homebrewery checkout and exporting verified Letter PDFs.
+A deterministic, local-first pipeline for rendering Markdown through a
+pinned Homebrewery checkout and exporting verified Letter PDFs.
 
-## Current milestone
+## Requirements
 
-M0–M2 provide the repository/toolchain, a single-file vertical slice, AST-based Obsidian compatibility, project configuration, and deterministic local-image handling. Jobs, batch processing, caching, ComfyUI, and the web UI belong to later milestones.
+Use **Node >=26.4.0** and **npm >=10.8 <12**. The repository pins Node
+26.7.0 in `.node-version`. Git is required for the Homebrewery submodule,
+Poppler supplies `pdfinfo`/`pdftotext`, and Playwright Chromium performs PDF
+export.
 
-## Commands
+On Debian/Ubuntu, install Poppler with:
 
 ```bash
+sudo apt-get install poppler-utils
+```
+
+## Clean-clone setup
+
+Run these commands from the repository root, in order:
+
+```bash
+git submodule update --init --recursive
 npm install
+npx playwright install --with-deps chromium
 npm run build
 npm exec -- homebrew-pipeline doctor
 npm exec -- homebrew-pipeline build tests/fixtures/basic/example.md
 ```
 
-Generated PDFs are written beneath `output/` unless `--output` is supplied.
+The first install links a committed CLI launcher; no second install is
+needed after the build. Generated PDFs are written beneath `output/` unless
+`--output` is supplied.
 
-Directories with `.homebrew-pipeline/config.json` are treated as projects. The build command validates include/exclude rules, normalizes Obsidian wikilinks and embeds through the document IR, and installs local assets without modifying source notes.
+## Commands
 
-## Practical source vault
+```bash
+# Check required and optional local dependencies
+npm exec -- homebrew-pipeline doctor
 
-The local source registry includes `TheBigVaultOfDnD` at `/home/luisepc-debian/Documents/TheBigVaultOfDnD` as a read-only source. Its machine-specific path lives in ignored `config/sources.local.json` and `.env` files; portable examples are checked in alongside them. Docker mounts the same vault read-only at `/projects/TheBigVaultOfDnD`.
+# Build one Markdown file
+npm exec -- homebrew-pipeline build path/to/note.md --output output/note.pdf
 
-The source vault is not modified by M0–M1. Full Obsidian hierarchy parsing begins in M2.
+# Recursively build a configured project; unchanged files skip rendering
+npm exec -- homebrew-pipeline build-dir path/to/project
+
+# Inspect durable jobs (override state location when needed)
+npm exec -- homebrew-pipeline jobs --state-root .homebrew-pipeline
+npm exec -- homebrew-pipeline job <job-id> --state-root .homebrew-pipeline
+```
+
+A project is a directory containing `.homebrew-pipeline/config.json`.
+Configuration controls source/output roots, include/exclude globs, local
+asset roots, Obsidian parsing, and render settings. Builds never modify
+source notes. Job manifests, locks, logs, artifacts, and cache entries live
+under `.homebrew-pipeline` or `PIPELINE_STATE_ROOT` when set.
 
 ## Docker
 
+Copy the example environment file and set `BREWVAULT_SOURCE` to an absolute
+host path for the vault that should be mounted read-only:
+
 ```bash
-docker compose build
+cp .env.example .env
+# Edit .env and set BREWVAULT_SOURCE=/absolute/path/to/your/vault
+mkdir -p output
+docker compose build app
 docker compose run --rm app doctor
-docker compose run --rm app build tests/fixtures/basic/example.md
+docker compose run --rm app build tests/fixtures/basic/example.md --output output/example.pdf
 ```
 
-The container includes Playwright Chromium and Poppler. ComfyUI is optional and external.
+The vault is mounted at the neutral container path `/projects/vault`.
+Mutable job/cache state and generated PDFs stay in the writable `output/`
+volume. The image includes Node, Playwright Chromium, and Poppler; ComfyUI is
+optional and remains external.
+
+## Practical development vault
+
+This checkout can register a local practical vault through ignored
+`config/sources.local.json` and `.env` files. Those machine-specific values
+are development conveniences, not part of the shared application contract.
+Any compatible external vault can be used.
+
+## Project status
+
+Milestones M0–M4 are complete: repository/toolchain, deterministic
+single-file rendering, AST-based Obsidian compatibility, manual/local
+images, durable recoverable jobs, and cached batch builds. M4.5 is the
+current onboarding/environment-integrity remediation milestone; M6 ComfyUI
+work starts only after its clean-clone acceptance checks pass. See
+`MILESTONES.md` for the authoritative tracker.

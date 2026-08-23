@@ -51,13 +51,20 @@ milestone that depends on work sequenced after it.
 | 1 | 0 | Lean environment and repository | `DONE` | — |
 | 2 | 1 | Single-file Homebrewery render (vertical slice) | `DONE` | 0 |
 | 3 | 2 | Obsidian compatibility (AST) + manual/local images | `DONE` | 1 |
-| 4 | 3 | Job engine and recovery | `NOT STARTED` | 1 |
-| 5 | 4 | Batch build and cache | `NOT STARTED` | 2, 3 |
-| 6 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 2, 3 |
-| 7 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4 |
-| 8 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
-| 9 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
-| 10 | 9 | Tauri desktop packaging | `NOT STARTED` | 4, 6, 7 |
+| 4 | 3 | Job engine and recovery | `DONE` | 1 |
+| 5 | 4 | Batch build and cache | `DONE` | 2, 3 |
+| 6 | 4.5 | Onboarding and environment integrity | `IN PROGRESS` | 4 |
+| 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 4.5 |
+| 8 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4.5 |
+| 9 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
+| 10 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
+| 11 | 9 | Tauri desktop packaging | `NOT STARTED` | 4.5, 6, 7 |
+
+**External QA correction:** M3 and M4 had drifted to `NOT STARTED` in this
+overview despite being complete in their sections and handoff log. The
+table is corrected here. M4.5 was inserted ahead of M6 to repair the
+reproduced clean-clone, diagnostic, documentation, and Compose gaps recorded
+in `reports/EXTERNAL_QA_REPORT_pre-M6.md`.
 
 **Why pagination (M5) moved after the web UI:** the spec itself already
 permits this — §13 states automatic pagination "should be the next
@@ -423,6 +430,44 @@ its consumer, and the scan hook fires exactly once on every invocation.
 The practical vault was scanned read-only in one pass: 945 Markdown sources
 and 42 image assets. Docker uses a writable state root under `/app/output`
 while retaining the practical vault's read-only mount.
+
+---
+
+## Milestone 4.5 — Onboarding and environment-integrity remediation
+
+**Goal:** make the documented setup path work for a first-time user on a
+clean clone and make `doctor` accurately diagnose the environment before M6
+adds another external dependency.
+
+**Deliverables**
+- [ ] Provide a committed CLI launcher so the first `npm install` creates a
+      working `homebrew-pipeline` bin after the documented build
+- [ ] State Node >=26.4.0 before the README's first setup command and include
+      submodule initialization in the literal clean-clone sequence
+- [ ] Validate the running Node version against root `engines.node`
+- [ ] Add concrete remediation to every missing/unreachable doctor result
+- [ ] Remove practical-vault-specific labels from shared CLI code
+- [ ] Document Compose environment setup and use a neutral container mount
+- [ ] Update README for completed M3/M4 features and commands
+- [ ] Add regression coverage for the launcher and diagnostics
+
+**Acceptance criteria**
+- A clone without `node_modules`, build output, or initialized submodules
+  completes the README's native setup and fixture-build sequence verbatim
+- The CLI launcher is linked by the first install and works after the first
+  build; no second install is required
+- Node-range logic rejects a simulated below-floor version and `doctor`
+  reports the declared requirement
+- Every missing/unreachable diagnostic provides a concrete next action
+- Shared source and Compose use no developer-vault-specific labels or paths
+- The README-only Docker setup reaches `doctor` and a verified fixture PDF
+- README feature status agrees with this tracker
+
+**Non-goals:** ComfyUI, web UI, pagination, and CI workflow changes.
+
+**Status:** `IN PROGRESS`
+**Handoff notes:** External QA is preserved in-repo. Implementation and
+clean-clone reproduction are underway; M6 remains gated on this milestone.
 
 ---
 
