@@ -43,7 +43,14 @@ export const api = {
     }),
   files: (project: string) =>
     request<{ files: string[] }>(`/api/files?project=${encodeURIComponent(project)}`),
-  build: (input: { projectId: string; file: string; imagePrompt?: string; imageSeed?: number }) =>
+  build: (input: {
+    projectId: string;
+    file: string;
+    imagePrompt?: string;
+    imageSeed?: number;
+    rewriteInstruction?: string;
+    aiImagePrompt?: boolean;
+  }) =>
     request<{ result: Record<string, unknown> }>("/api/build", {
       method: "POST",
       body: JSON.stringify(input),
@@ -53,6 +60,8 @@ export const api = {
     directory: string;
     imagePrompt?: string;
     imageSeed?: number;
+    rewriteInstruction?: string;
+    aiImagePrompt?: boolean;
   }) =>
     request<{ result: { counts: Record<string, number>; files: unknown[] } }>(
       "/api/build-directory",

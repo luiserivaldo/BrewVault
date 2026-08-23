@@ -46,6 +46,10 @@ npm exec -- homebrew-pipeline build path/to/note.md --output output/note.pdf
 npm exec -- homebrew-pipeline build path/to/note.md \
   --image-prompt "A brass owl in an enchanted orchard" --image-seed 42
 
+# Explicitly enable bounded optional transforms for this job
+npm exec -- homebrew-pipeline build path/to/note.md \
+  --ai-rewrite "Make concise without changing rules" --ai-image-prompt
+
 # Recursively build a configured project; unchanged files skip rendering
 npm exec -- homebrew-pipeline build-dir path/to/project
 
@@ -151,12 +155,24 @@ was interrupted during polling resumes its existing ComfyUI prompt. See
 generated Obsidian image embed per build, matching its one-manual-prompt CLI
 contract.
 
+## Optional AI transforms
+
+Project configuration may select the provider-neutral `json-http` transform
+adapter, but AI remains off until each job explicitly sets `--ai-rewrite` or
+`--ai-image-prompt` (or the corresponding web controls). Only paragraph rewrite
+and ComfyUI image-prompt generation are supported. Every call contains one
+strict bounded request; there is no chat history, tools, filesystem context,
+workflow orchestration, or web-image search. Provider output is schema-checked
+before the resolved IR or transform artifact is written. See
+`packages/ai/README.md` for configuration, environment-only credentials, hard
+limits, and the JSON endpoint contract.
+
 ## Project status
 
-Milestones M0–M7 are complete: repository/toolchain, deterministic
+Milestones M0–M8 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
 images, durable recoverable jobs, cached batch builds, and independently
 reproduced clean-clone onboarding, optional durable ComfyUI image generation,
-the local web control panel, and automatic DOM-measured pagination. M8's
-optional bounded AI transforms are next in the agreed priority order. See
-`MILESTONES.md` for the authoritative tracker.
+the local web control panel, automatic DOM-measured pagination, and explicitly
+enabled bounded text transforms. M9 desktop packaging is the remaining planned
+milestone. See `MILESTONES.md` for the authoritative tracker.

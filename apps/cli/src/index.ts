@@ -46,14 +46,24 @@ program
   .option("-o, --output <file>", "PDF output path")
   .option("--image-prompt <text>", "Manual prompt for a configured ComfyUI provider")
   .option("--image-seed <number>", "Deterministic ComfyUI seed", (value) => Number(value))
+  .option("--ai-rewrite <instruction>", "Explicitly enable bounded prose rewriting")
+  .option("--ai-image-prompt", "Explicitly generate the ComfyUI prompt from bounded context")
   .action(
     async (
       file: string,
-      options: { output?: string; imagePrompt?: string; imageSeed?: number },
+      options: {
+        output?: string;
+        imagePrompt?: string;
+        imageSeed?: number;
+        aiRewrite?: string;
+        aiImagePrompt?: boolean;
+      },
     ) => {
       const result = await buildDocument(file, options.output, {
         ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
         ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+        ...(options.aiRewrite ? { rewriteInstruction: options.aiRewrite } : {}),
+        ...(options.aiImagePrompt ? { aiImagePrompt: true } : {}),
       });
       console.log(`Built ${result.outputPath}`);
       console.log(
@@ -68,13 +78,27 @@ program
   .argument("<directory>", "Project source directory")
   .option("--image-prompt <text>", "Manual prompt for a configured ComfyUI provider")
   .option("--image-seed <number>", "Deterministic ComfyUI seed", (value) => Number(value))
-  .action(async (directory: string, options: { imagePrompt?: string; imageSeed?: number }) => {
-    const result = await buildDirectory(directory, {
-      ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
-      ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
-    });
-    if (result.counts.failed > 0) process.exitCode = 1;
-  });
+  .option("--ai-rewrite <instruction>", "Explicitly enable bounded prose rewriting")
+  .option("--ai-image-prompt", "Explicitly generate the ComfyUI prompt from bounded context")
+  .action(
+    async (
+      directory: string,
+      options: {
+        imagePrompt?: string;
+        imageSeed?: number;
+        aiRewrite?: string;
+        aiImagePrompt?: boolean;
+      },
+    ) => {
+      const result = await buildDirectory(directory, {
+        ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
+        ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+        ...(options.aiRewrite ? { rewriteInstruction: options.aiRewrite } : {}),
+        ...(options.aiImagePrompt ? { aiImagePrompt: true } : {}),
+      });
+      if (result.counts.failed > 0) process.exitCode = 1;
+    },
+  );
 
 program.parseAsync().catch((error: unknown) => {
   if (error instanceof PipelineError) {

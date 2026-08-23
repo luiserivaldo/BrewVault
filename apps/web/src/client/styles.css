@@ -322,6 +322,24 @@ label {
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
+.checkbox {
+  display: flex;
+  grid-template-columns: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: #f4f2ea;
+  border-radius: 4px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+}
 input,
 select,
 textarea {

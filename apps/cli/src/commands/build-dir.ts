@@ -2,7 +2,12 @@ import { BatchBuildService } from "@homebrew-pipeline/core";
 
 export async function buildDirectory(
   directory: string,
-  options: { imagePrompt?: string; imageSeed?: number } = {},
+  options: {
+    imagePrompt?: string;
+    imageSeed?: number;
+    rewriteInstruction?: string;
+    aiImagePrompt?: boolean;
+  } = {},
 ) {
   const result = await new BatchBuildService().buildDirectory(directory, options);
   for (const file of result.files) {

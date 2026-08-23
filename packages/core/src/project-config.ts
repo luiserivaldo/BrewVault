@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { minimatch } from "minimatch";
 import { z } from "zod";
+import { jsonHttpTransformConfigSchema } from "@homebrew-pipeline/ai";
 import { comfyUiConfigSchema } from "@homebrew-pipeline/images";
 
 const secretKey = /api[_-]?key|token|secret|password/i;
@@ -33,6 +34,9 @@ export const projectConfigSchema = z
     images: z
       .union([z.object({ provider: z.literal("manual") }).strict(), comfyUiConfigSchema])
       .default({ provider: "manual" }),
+    ai: z
+      .union([z.object({ provider: z.literal("none") }).strict(), jsonHttpTransformConfigSchema])
+      .default({ provider: "none" }),
   })
   .strict()
   .superRefine((value, context) => {

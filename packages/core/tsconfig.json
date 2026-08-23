@@ -6,5 +6,10 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../markdown" }, { "path": "../images" }, { "path": "../renderer" }]
+  "references": [
+    { "path": "../ai" },
+    { "path": "../markdown" },
+    { "path": "../images" },
+    { "path": "../renderer" }
+  ]
 }

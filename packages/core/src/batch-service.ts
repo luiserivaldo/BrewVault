@@ -170,12 +170,15 @@ async function buildKey(
       exclude: config.exclude,
       markdown: config.markdown,
       images: config.images,
+      ai: config.ai,
     },
     layout: { template: "5ePHB", ...config.render },
     homebreweryRevision: HOMEBREWERY_REVISION,
     rendererVersion: RENDERER_VERSION,
     imagePrompt: options.imagePrompt ?? null,
     imageSeed: options.imageSeed ?? null,
+    rewriteInstruction: options.rewriteInstruction ?? null,
+    aiImagePrompt: options.aiImagePrompt ?? false,
   };
   return createHash("sha256").update(JSON.stringify(keyMaterial)).digest("hex");
 }
@@ -201,6 +204,8 @@ export interface BatchResult {
 export interface BatchBuildOptions {
   imagePrompt?: string;
   imageSeed?: number;
+  rewriteInstruction?: string;
+  aiImagePrompt?: boolean;
 }
 
 export class BatchBuildService {
@@ -242,6 +247,8 @@ export class BatchBuildService {
           identity: key,
           ...(options.imagePrompt ? { imagePrompt: options.imagePrompt } : {}),
           ...(options.imageSeed === undefined ? {} : { imageSeed: options.imageSeed }),
+          ...(options.rewriteInstruction ? { rewriteInstruction: options.rewriteInstruction } : {}),
+          ...(options.aiImagePrompt ? { aiImagePrompt: true } : {}),
         });
         cache.entries[cacheId] = {
           key,

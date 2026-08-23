@@ -356,6 +356,8 @@ function Build({
   const [file, setFile] = useState(() => sessionStorage.getItem("brew-selected-file") ?? "");
   const [prompt, setPrompt] = useState("");
   const [seed, setSeed] = useState("");
+  const [rewrite, setRewrite] = useState("");
+  const [aiImagePrompt, setAiImagePrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -367,6 +369,8 @@ function Build({
         file,
         ...(prompt ? { imagePrompt: prompt } : {}),
         ...(seed ? { imageSeed: Number(seed) } : {}),
+        ...(rewrite ? { rewriteInstruction: rewrite } : {}),
+        ...(aiImagePrompt ? { aiImagePrompt: true } : {}),
       });
       const result = response.result as { outputPath?: string; jobId?: string };
       setNotice(`Build ${result.jobId ?? "completed"}: ${result.outputPath ?? file}`);
@@ -412,6 +416,23 @@ function Build({
           placeholder="42"
         />
       </label>
+      <label className="span-2">
+        AI rewrite instruction <span className="optional">disabled when blank</span>
+        <textarea
+          value={rewrite}
+          onChange={(event) => setRewrite(event.target.value)}
+          maxLength={1000}
+          placeholder="For example: Make the prose concise while preserving rules text"
+        />
+      </label>
+      <label className="checkbox span-2">
+        <input
+          type="checkbox"
+          checked={aiImagePrompt}
+          onChange={(event) => setAiImagePrompt(event.target.checked)}
+        />
+        Explicitly enable a bounded AI-generated ComfyUI prompt for this job
+      </label>
       <button disabled={busy || !projectId || !file}>
         {busy ? "Building and verifying…" : "Build PDF"}
       </button>
@@ -433,13 +454,20 @@ function Batch({
   setError: (value?: string) => void;
 }) {
   const [directory, setDirectory] = useState(".");
+  const [rewrite, setRewrite] = useState("");
+  const [aiImagePrompt, setAiImagePrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
-      const { result } = await api.buildDirectory({ projectId, directory });
+      const { result } = await api.buildDirectory({
+        projectId,
+        directory,
+        ...(rewrite ? { rewriteInstruction: rewrite } : {}),
+        ...(aiImagePrompt ? { aiImagePrompt: true } : {}),
+      });
       setNotice(
         `Batch complete: ${result.counts.rebuilt ?? 0} rebuilt, ${result.counts.unchanged ?? 0} unchanged, ${result.counts.failed ?? 0} failed.`,
       );
@@ -467,6 +495,23 @@ function Batch({
         <strong>Safe by default</strong>
         <p>Configured include/exclude rules apply. Unchanged outputs skip rendering.</p>
       </div>
+      <label className="span-2">
+        AI rewrite instruction <span className="optional">disabled when blank</span>
+        <textarea
+          value={rewrite}
+          onChange={(event) => setRewrite(event.target.value)}
+          maxLength={1000}
+          placeholder="Applied independently to each bounded paragraph request"
+        />
+      </label>
+      <label className="checkbox span-2">
+        <input
+          type="checkbox"
+          checked={aiImagePrompt}
+          onChange={(event) => setAiImagePrompt(event.target.checked)}
+        />
+        Explicitly enable bounded image-prompt generation for this batch
+      </label>
       <button disabled={busy || !projectId}>
         {busy ? "Building directory…" : "Start batch build"}
       </button>

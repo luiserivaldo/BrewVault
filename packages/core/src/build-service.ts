@@ -2,6 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  JsonHttpTextTransformProvider,
+  TextTransformError,
+  TextTransformService,
+  type TextTransformProvider,
+} from "@homebrew-pipeline/ai";
+import {
   ComfyUiImageProvider,
   ComfyUiProviderError,
   ManualImageProvider,
@@ -37,6 +43,7 @@ export interface BuildServiceDependencies {
   exporter?: PdfExporter;
   verifier?: PdfVerifier;
   layoutMeasurer?: LayoutMeasurer;
+  textTransformProvider?: TextTransformProvider;
 }
 
 export interface BuildResult {
@@ -51,6 +58,8 @@ export interface BuildOptions {
   identity?: string;
   imagePrompt?: string;
   imageSeed?: number;
+  rewriteInstruction?: string;
+  aiImagePrompt?: boolean;
 }
 
 function sha256(contents: string | Buffer) {
@@ -80,12 +89,14 @@ export class BuildService {
   private readonly exporter: PdfExporter;
   private readonly verifier: PdfVerifier;
   private readonly layoutMeasurer: LayoutMeasurer;
+  private readonly textTransformProvider: TextTransformProvider | undefined;
 
   constructor(dependencies: BuildServiceDependencies = {}) {
     this.renderer = dependencies.renderer ?? new HomebreweryDocumentRenderer();
     this.exporter = dependencies.exporter ?? new PlaywrightPdfExporter();
     this.verifier = dependencies.verifier ?? new PopplerPdfVerifier();
     this.layoutMeasurer = dependencies.layoutMeasurer ?? new PlaywrightLayoutMeasurer();
+    this.textTransformProvider = dependencies.textTransformProvider;
   }
 
   async build(
@@ -134,7 +145,7 @@ export class BuildService {
     const jobId = existing
       ? path.basename(existing.jobRoot)
       : sha256(
-          `${sourcePath}\0${sourceHash}\0${outputPath}\0${options.identity ?? ""}\0${options.imagePrompt ?? ""}\0${options.imageSeed ?? ""}`,
+          `${sourcePath}\0${sourceHash}\0${outputPath}\0${options.identity ?? ""}\0${options.imagePrompt ?? ""}\0${options.imageSeed ?? ""}\0${options.rewriteInstruction ?? ""}\0${options.aiImagePrompt ?? false}`,
         ).slice(0, 24);
     const store =
       existing ??
@@ -145,6 +156,12 @@ export class BuildService {
         sourceSha256: sourceHash,
         outputPath,
         imageProvider: project?.images.provider ?? "manual",
+        rewriteProvider:
+          options.rewriteInstruction || options.aiImagePrompt
+            ? project?.ai.provider === "json-http" || this.textTransformProvider
+              ? "json-http"
+              : "none"
+            : "none",
       }));
 
     return store.withLock(async () => {
@@ -167,15 +184,89 @@ export class BuildService {
 
       await store.runStage("assets", "ASSET_NOT_FOUND", async () => {
         const manifest = await store.readManifest();
-        const document = parseJson<DocumentIr>(
+        let document = parseJson<DocumentIr>(
           await readFile(
             store.resolveArtifact(manifest.artifacts.normalizedDocument!.relativePath),
           ),
         );
+        const transformRecords: Array<Record<string, unknown>> = [];
+        let effectiveImagePrompt = options.imagePrompt;
+        if (options.rewriteInstruction || options.aiImagePrompt) {
+          const configuredProvider =
+            project?.ai.provider === "json-http"
+              ? new JsonHttpTextTransformProvider(project.ai)
+              : undefined;
+          const provider = this.textTransformProvider ?? configuredProvider;
+          if (!provider) {
+            throw new PipelineError(
+              "AI_UNAVAILABLE",
+              "AI transforms were enabled for this job, but no transform provider is configured",
+              { jobId, component: "text-transform", stage: "assets", logPath: store.logPath },
+            );
+          }
+          const transforms = new TextTransformService(provider);
+          try {
+            if (options.rewriteInstruction) {
+              const rewritten = structuredClone(document);
+              for (const [index, node] of rewritten.children.entries()) {
+                if (node.type !== "paragraph") continue;
+                const result = await transforms.transform({
+                  task: "rewrite",
+                  text: node.markdown,
+                  instruction: options.rewriteInstruction,
+                  maxOutputTokens:
+                    project?.ai.provider === "json-http" ? project.ai.maxOutputTokens : 512,
+                });
+                if (result.task !== "rewrite") continue;
+                node.markdown = result.text;
+                transformRecords.push({ task: result.task, nodeIndex: index, notes: result.notes });
+              }
+              document = rewritten;
+            }
+            if (options.aiImagePrompt) {
+              const title =
+                document.children.find((node) => node.type === "heading")?.markdown ??
+                path.basename(sourcePath, path.extname(sourcePath));
+              const summary = document.children
+                .filter((node) => node.type === "paragraph")
+                .map((node) => node.markdown)
+                .join("\n\n")
+                .slice(0, 6_000);
+              const result = await transforms.transform({
+                task: "image_prompt",
+                title: title.replace(/^#{1,6}\s+/, "").slice(0, 200),
+                summary: summary || title,
+                requirements: { orientation: "portrait", noText: true },
+                maxOutputTokens:
+                  project?.ai.provider === "json-http" ? project.ai.maxOutputTokens : 512,
+              });
+              if (result.task === "image_prompt") {
+                effectiveImagePrompt = result.prompt;
+                transformRecords.push({
+                  task: result.task,
+                  prompt: result.prompt,
+                  negativePrompt: result.negativePrompt,
+                  notes: result.notes,
+                });
+              }
+            }
+          } catch (error) {
+            if (error instanceof TextTransformError) {
+              throw new PipelineError(error.code, error.message, {
+                jobId,
+                component: "text-transform",
+                stage: "assets",
+                logPath: store.logPath,
+                cause: error,
+              });
+            }
+            throw error;
+          }
+        }
         const assetRoot = store.resolveArtifact("art/assets");
         let provider: ImageProvider = new ManualImageProvider();
         if (project?.images.provider === "comfyui") {
-          if (!options.imagePrompt) {
+          if (!effectiveImagePrompt) {
             throw new PipelineError(
               "COMFYUI_INVALID_WORKFLOW",
               "ComfyUI builds require --image-prompt",
@@ -185,7 +276,7 @@ export class BuildService {
           provider = new ComfyUiImageProvider({
             config: project.images,
             workflowPath: project.resolvedWorkflowPath!,
-            prompt: options.imagePrompt,
+            prompt: effectiveImagePrompt,
             ...(options.imageSeed === undefined ? {} : { seed: options.imageSeed }),
             resumeStatePath: store.resolveArtifact("art/comfyui/resume.json"),
           });
@@ -225,6 +316,14 @@ export class BuildService {
             "document/resolved.json",
             `${JSON.stringify(resolved, null, 2)}\n`,
           ),
+          ...(transformRecords.length
+            ? {
+                aiTransforms: await store.writeArtifact(
+                  "document/ai-transforms.json",
+                  `${JSON.stringify(transformRecords, null, 2)}\n`,
+                ),
+              }
+            : {}),
         };
       });
 

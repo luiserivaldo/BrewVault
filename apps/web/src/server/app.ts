@@ -27,6 +27,8 @@ const buildBodySchema = z
     file: z.string().min(1),
     imagePrompt: z.string().min(1).optional(),
     imageSeed: z.number().int().nonnegative().optional(),
+    rewriteInstruction: z.string().min(1).max(1_000).optional(),
+    aiImagePrompt: z.boolean().optional(),
   })
   .strict();
 const batchBodySchema = z
@@ -35,6 +37,8 @@ const batchBodySchema = z
     directory: z.string().default("."),
     imagePrompt: z.string().min(1).optional(),
     imageSeed: z.number().int().nonnegative().optional(),
+    rewriteInstruction: z.string().min(1).max(1_000).optional(),
+    aiImagePrompt: z.boolean().optional(),
   })
   .strict();
 const jobParamsSchema = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) });
@@ -68,10 +72,14 @@ function resolveInside(root: string, relativePath: string, label: string) {
 function buildOptions(input: {
   imagePrompt: string | undefined;
   imageSeed: number | undefined;
+  rewriteInstruction: string | undefined;
+  aiImagePrompt: boolean | undefined;
 }): BuildOptions {
   return {
     ...(input.imagePrompt ? { imagePrompt: input.imagePrompt } : {}),
     ...(input.imageSeed === undefined ? {} : { imageSeed: input.imageSeed }),
+    ...(input.rewriteInstruction ? { rewriteInstruction: input.rewriteInstruction } : {}),
+    ...(input.aiImagePrompt ? { aiImagePrompt: true } : {}),
   };
 }
 
@@ -142,7 +150,12 @@ export async function createWebApp(options: WebAppOptions = {}) {
       result: await builder.build(
         source,
         undefined,
-        buildOptions({ imagePrompt: body.imagePrompt, imageSeed: body.imageSeed }),
+        buildOptions({
+          imagePrompt: body.imagePrompt,
+          imageSeed: body.imageSeed,
+          rewriteInstruction: body.rewriteInstruction,
+          aiImagePrompt: body.aiImagePrompt,
+        }),
       ),
     };
   });
@@ -154,7 +167,12 @@ export async function createWebApp(options: WebAppOptions = {}) {
     return {
       result: await batchBuilder.buildDirectory(
         directory,
-        buildOptions({ imagePrompt: body.imagePrompt, imageSeed: body.imageSeed }),
+        buildOptions({
+          imagePrompt: body.imagePrompt,
+          imageSeed: body.imageSeed,
+          rewriteInstruction: body.rewriteInstruction,
+          aiImagePrompt: body.aiImagePrompt,
+        }),
       ),
     };
   });

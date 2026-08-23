@@ -57,7 +57,7 @@ milestone that depends on work sequenced after it.
 | 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `DONE` | 4.5 |
 | 8 | 7 | Functional local web UI — first usable product | `DONE` | 3, 4.5 |
 | 9 | 5 | Automatic pagination (enhancement) | `DONE` | 1 |
-| 10 | 8 | Optional AI transforms | `NOT STARTED` | 2, 6 |
+| 10 | 8 | Optional AI transforms | `DONE` | 2, 6 |
 | 11 | 9 | Tauri desktop packaging | `NOT STARTED` | 4.5, 6, 7 |
 
 **External QA correction:** M3 and M4 had drifted to `NOT STARTED` in this
@@ -618,12 +618,12 @@ production start uncovered and fixed an emitted-entrypoint path mismatch.
 **Goal:** the two bounded, optional LLM call sites — and nothing more.
 
 **Deliverables**
-- [ ] `TextTransformProvider` interface (spec §16), provider-neutral
-- [ ] Two supported tasks only: prose rewrite, image-prompt generation
-- [ ] Strict request/response schemas (Zod), token/input bounds enforced
+- [x] `TextTransformProvider` interface (spec §16), provider-neutral
+- [x] Two supported tasks only: prose rewrite, image-prompt generation
+- [x] Strict request/response schemas (Zod), token/input bounds enforced
       before the call is made
-- [ ] Explicit per-job user enablement — AI is never on by default
-- [ ] No tool calling, no multi-turn context, no orchestration role for the
+- [x] Explicit per-job user enablement — AI is never on by default
+- [x] No tool calling, no multi-turn context, no orchestration role for the
       model (per spec §32's core rule)
 
 **Explicit non-goal:** AI web-image-search. Not in this milestone, not
@@ -639,8 +639,17 @@ implied by anything above it.
   request object — verify no chat history or prior job state leaks into
   the prompt
 
-**Status:** `NOT STARTED`
-**Handoff notes:** —
+**Status:** `DONE`
+**Handoff notes:** `packages/ai` defines the two-task discriminated request and
+result unions, hard combined-input/output-token limits, the provider interface,
+a validation service, and a credential-free-config JSON HTTP adapter. CLI and
+web builds opt in per job; configuration alone cannot activate a call. Rewrite
+requests operate independently on one paragraph, and image-prompt requests see
+only a bounded title/summary/requirements object before feeding the existing
+ComfyUI prompt seam. Valid transform metadata and outputs are transactionally
+recorded with resolved IR; malformed results fail the assets stage before
+either artifact exists. No provider receives history, messages, tools, paths,
+manifests, prior job state, or workflow authority.
 
 ---
 
@@ -713,6 +722,11 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       navigation/page source, and real build flows were verified, but a
       human-style visual/responsive inspection should be performed when a
       browser surface is connected.
+- [ ] **Live JSON HTTP transform service compatibility remains unverified.**
+      M8's adapter contract, bounded request body, response validation, timeout,
+      credential indirection, build integration, and ComfyUI handoff are covered
+      by controlled providers/mocked HTTP. Validate a chosen external service
+      against `packages/ai/README.md` when credentials and an endpoint exist.
 
 ---
 
@@ -957,3 +971,28 @@ desktop packaging. The explicitly deferred pagination refinements remain
 heading-orphan avoidance and table/statblock keep-together policies.
 Any new entries added to "Open risks" above: none. Live ComfyUI, M7 visual web
 review, and GitHub SSH push remain the recorded external limitations.
+
+### 2026-08-23 — Milestone 8 implementation
+Status change: `M8: NOT STARTED -> IN PROGRESS -> DONE`
+What was done: added the provider-neutral AI package, strict two-task request
+and response unions, hard input/output-token bounds, a validation service, and
+an environment-credentialed JSON HTTP adapter. Added explicit per-job CLI/web
+controls; cache/job identity and typed errors; independent paragraph rewrite;
+validated image-prompt handoff to ComfyUI; and transactional transform metadata.
+AI remains disabled by default and receives no history, tools, filesystem paths,
+job state, or workflow authority.
+What was verified (tests run, commands executed): typecheck, lint, 33 unit
+tests, seven integration tests, and a clean `docker compose build app` from a
+328-package workspace install. The container compiled every TypeScript
+workspace and built the production web client with Chromium installed.
+Disabled builds never called an injected provider. Oversized input was rejected
+pre-call; deliberately malformed output failed with `AI_INVALID_RESPONSE`
+before resolved IR/transform files existed; the HTTP mock saw one exact bounded
+request; and ComfyUI received the exact validated generated prompt. All prior
+deterministic integration suites passed.
+What's left / where to pick up: M9 Tauri desktop packaging is the remaining
+planned milestone. It requires Rust/Tauri system prerequisites and native CI
+targets; preserve the existing core and keep document processing out of the
+desktop shell.
+Any new entries added to "Open risks" above: live JSON HTTP transform service
+compatibility. Live ComfyUI, M7 visual review, and GitHub SSH push remain open.

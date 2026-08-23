@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BuildService, JobStore, PipelineError } from "../../packages/core/src/index.js";
 
 describe("ComfyUI build-service wiring", () => {
@@ -19,16 +19,21 @@ describe("ComfyUI build-service wiring", () => {
       }),
     );
     let submissions = 0;
+    let submittedPrompt = "";
     const server = createServer(async (request, response) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       if (url.pathname === "/system_stats") {
         response.writeHead(200, { "content-type": "application/json" }).end("{}");
       } else if (url.pathname === "/prompt") {
         submissions += 1;
+        const chunks: Buffer[] = [];
         for await (const chunk of request) {
-          // Drain the submitted workflow body.
-          void chunk;
+          chunks.push(Buffer.from(chunk));
         }
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          prompt: Record<string, { inputs: { text?: string } }>;
+        };
+        submittedPrompt = body.prompt["1"]?.inputs.text ?? "";
         response
           .writeHead(200, { "content-type": "application/json" })
           .end(JSON.stringify({ prompt_id: "build-prompt" }));
@@ -75,7 +80,14 @@ describe("ComfyUI build-service wiring", () => {
         },
       }),
     );
+    const transform = vi.fn(async () => ({
+      task: "image_prompt" as const,
+      prompt: "an AI-authored owlbear illuminated manuscript",
+      negativePrompt: "letters",
+      notes: [],
+    }));
     const service = new BuildService({
+      textTransformProvider: { transform },
       renderer: { render: async (markdown) => `<html>${markdown}</html>` },
       exporter: {
         export: async ({ outputPath }) => writeFile(outputPath, "%PDF-1.4 fake\n"),
@@ -95,10 +107,16 @@ describe("ComfyUI build-service wiring", () => {
       const sourcePath = path.join(root, "source.md");
       const outputPath = path.join(root, "PDF/result.pdf");
       const result = await service.build(sourcePath, outputPath, {
-        imagePrompt: "an owlbear illuminated manuscript",
+        aiImagePrompt: true,
         imageSeed: 42,
       });
       expect(submissions).toBe(1);
+      expect(transform).toHaveBeenCalledTimes(1);
+      expect(transform.mock.calls[0]?.[0]).toMatchObject({
+        task: "image_prompt",
+        requirements: { orientation: "portrait", noText: true },
+      });
+      expect(submittedPrompt).toBe("an AI-authored owlbear illuminated manuscript");
       const store = new JobStore(result.stateRoot, result.jobId);
       const manifest = await store.readManifest();
       expect(manifest.options.imageProvider).toBe("comfyui");

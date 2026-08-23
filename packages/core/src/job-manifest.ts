@@ -69,7 +69,7 @@ export const jobManifestSchema = z
     options: z
       .object({
         imageProvider: z.enum(["manual", "comfyui"]),
-        rewriteProvider: z.literal("none"),
+        rewriteProvider: z.enum(["none", "json-http"]),
       })
       .strict(),
     stages: z.object(
@@ -92,6 +92,7 @@ export function createJobManifest(input: {
   sourceSha256: string;
   outputPath: string;
   imageProvider?: "manual" | "comfyui";
+  rewriteProvider?: "none" | "json-http";
 }): JobManifest {
   const timestamp = new Date().toISOString();
   const stages = Object.fromEntries(
@@ -109,7 +110,10 @@ export function createJobManifest(input: {
     state: "pending",
     createdAt: timestamp,
     updatedAt: timestamp,
-    options: { imageProvider: input.imageProvider ?? "manual", rewriteProvider: "none" },
+    options: {
+      imageProvider: input.imageProvider ?? "manual",
+      rewriteProvider: input.rewriteProvider ?? "none",
+    },
     stages,
     artifacts: {},
   });
