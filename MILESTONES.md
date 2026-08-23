@@ -730,9 +730,10 @@ mark resolved items `[RESOLVED: <how>]` rather than deleting them.
       equivalent output with an identical extracted-text SHA-256.]
 - [ ] **GitHub SSH push unavailable to Codex execution environment.**
       `git push origin main` returned `Permission denied (publickey)` and no
-      SSH agent socket is visible. Before the M9 commit, local `main` is four
-      commits ahead of `origin/main` with no remote-only commits. Retry after
-      each milestone and push once credentials are exposed.
+      SSH agent socket is visible. The post-M9 push of commit `e7f4197` failed
+      the same way; that code commit left local `main` five commits ahead of
+      `origin/main` with no remote-only commits. The documentation-only handoff
+      commit adds one more local commit. Retry once credentials are exposed.
 - [ ] **M7 visual browser pass pending.** The in-app browser runtime reported
       no available browser instances. Production HTML/assets, localhost API,
       navigation/page source, and real build flows were verified, but a
@@ -1064,3 +1065,9 @@ Any new entries added to "Open risks" above: inherited `expr-eval` advisories,
 unexecuted Windows/macOS CI, limited interactive native UI coverage, and the
 practical vault's missing project config. GitHub SSH, live ComfyUI/AI adapters,
 and the M7 visual review remain open.
+Commit/push result: milestone commit `e7f4197` was created locally. Its
+immediate `git push origin main` attempt failed with GitHub
+`Permission denied (publickey)`, leaving the local branch five commits ahead
+of the last known `origin/main` and zero commits behind at that point. The
+subsequent documentation-only handoff commit and its final push retry add one
+local commit; the retry failed with the same SSH error.

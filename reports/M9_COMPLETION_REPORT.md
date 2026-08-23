@@ -84,4 +84,7 @@ exits.
 Windows and macOS installer execution, and a human pass of the native folder
 dialog, drag/drop, menu, notification, and tray interactions, remain external
 verification gates. GitHub CI cannot start until the local commits can be
-pushed; SSH still rejects the available identity.
+pushed. Milestone commit `e7f4197` was created locally, but its immediate push
+failed because GitHub rejected the available SSH identity with
+`Permission denied (publickey)`. The documentation-only handoff commit was
+also retried and received the same rejection.
