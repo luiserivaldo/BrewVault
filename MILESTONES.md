@@ -53,7 +53,7 @@ milestone that depends on work sequenced after it.
 | 3 | 2 | Obsidian compatibility (AST) + manual/local images | `DONE` | 1 |
 | 4 | 3 | Job engine and recovery | `DONE` | 1 |
 | 5 | 4 | Batch build and cache | `DONE` | 2, 3 |
-| 6 | 4.5 | Onboarding and environment integrity | `IN PROGRESS` | 4 |
+| 6 | 4.5 | Onboarding and environment integrity | `DONE` | 4 |
 | 7 | 6 | ComfyUI integration (adds to M2's ImageProvider) | `NOT STARTED` | 4.5 |
 | 8 | 7 | Functional local web UI — first usable product | `NOT STARTED` | 3, 4.5 |
 | 9 | 5 | Automatic pagination (enhancement) | `NOT STARTED` | 1 |
@@ -440,16 +440,16 @@ clean clone and make `doctor` accurately diagnose the environment before M6
 adds another external dependency.
 
 **Deliverables**
-- [ ] Provide a committed CLI launcher so the first `npm install` creates a
+- [x] Provide a committed CLI launcher so the first `npm install` creates a
       working `homebrew-pipeline` bin after the documented build
-- [ ] State Node >=26.4.0 before the README's first setup command and include
+- [x] State Node >=26.4.0 before the README's first setup command and include
       submodule initialization in the literal clean-clone sequence
-- [ ] Validate the running Node version against root `engines.node`
-- [ ] Add concrete remediation to every missing/unreachable doctor result
-- [ ] Remove practical-vault-specific labels from shared CLI code
-- [ ] Document Compose environment setup and use a neutral container mount
-- [ ] Update README for completed M3/M4 features and commands
-- [ ] Add regression coverage for the launcher and diagnostics
+- [x] Validate the running Node version against root `engines.node`
+- [x] Add concrete remediation to every missing/unreachable doctor result
+- [x] Remove practical-vault-specific labels from shared CLI code
+- [x] Document Compose environment setup and use a neutral container mount
+- [x] Update README for completed M3/M4 features and commands
+- [x] Add regression coverage for the launcher and diagnostics
 
 **Acceptance criteria**
 - A clone without `node_modules`, build output, or initialized submodules
@@ -465,9 +465,16 @@ adds another external dependency.
 
 **Non-goals:** ComfyUI, web UI, pagination, and CI workflow changes.
 
-**Status:** `IN PROGRESS`
-**Handoff notes:** External QA is preserved in-repo. Implementation and
-clean-clone reproduction are underway; M6 remains gated on this milestone.
+**Status:** `DONE`
+**Handoff notes:** The workspace bin now targets a committed launcher, so
+the first install creates it before `dist/` exists and the first build makes
+it runnable without reinstalling. `doctor` validates Node against the root
+engine declaration, provides remediation for missing/unreachable checks,
+and labels arbitrary mounted sources generically. README now supplies the
+complete native and Docker paths plus M3/M4 commands; Compose uses
+`/projects/vault`. An isolated clone with no modules, build output, or
+initialized submodule completed both documented workflows and produced
+verified one-page Letter PDFs natively and in Docker.
 
 ---
 
@@ -815,4 +822,28 @@ inspected. The rebuilt Docker image passed `doctor` and reproduced the same
 verified two-page build with the source mount read-only.
 What's left / where to pick up: follow the agreed milestone order in this
 tracker; M6 (ComfyUI provider) is next, followed by M7 and then M5.
+Any new entries added to "Open risks" above: none.
+
+### 2026-08-23 — Milestone 4.5 implementation
+Status change: `M4.5: NOT STARTED -> IN PROGRESS -> DONE`; M3/M4 overview
+drift corrected to match their completed sections and handoff records.
+What was done: preserved the external QA report; replaced the generated-bin
+target with a committed launcher; documented Node/npm/Poppler, submodule,
+Playwright, native, and Docker setup in literal order; made `doctor` enforce
+the declared Node floor and provide actionable failure guidance; removed
+the shared practical-vault label; generalized the Compose mount to
+`/projects/vault`; and documented build-dir plus job inspection commands.
+What was verified (tests run, commands executed): 16 unit tests including
+below-floor Node and every remediated diagnostic family; typecheck and lint;
+three browser-backed integration tests; and an isolated local clone with no
+`node_modules`, `dist`, or initialized submodule. Its first `npm install`
+linked `../@homebrew-pipeline/cli/bin/homebrew-pipeline.js`; the pre-build
+launcher gave the expected build instruction; the first build, doctor, and
+fixture PDF succeeded without reinstalling. README-only Docker build,
+doctor, and fixture export also succeeded with the source mounted read-only
+at `/projects/vault`. Both PDFs were one-page Letter documents with 613
+extractable characters.
+What's left / where to pick up: M6 ComfyUI provider integration behind the
+existing `ImageProvider` interface. CI remains a useful separate follow-up,
+not an M4.5 blocker.
 Any new entries added to "Open risks" above: none.

@@ -84,9 +84,8 @@ Any compatible external vault can be used.
 
 ## Project status
 
-Milestones M0–M4 are complete: repository/toolchain, deterministic
+Milestones M0–M4.5 are complete: repository/toolchain, deterministic
 single-file rendering, AST-based Obsidian compatibility, manual/local
-images, durable recoverable jobs, and cached batch builds. M4.5 is the
-current onboarding/environment-integrity remediation milestone; M6 ComfyUI
-work starts only after its clean-clone acceptance checks pass. See
+images, durable recoverable jobs, cached batch builds, and independently
+reproduced clean-clone onboarding. M6 ComfyUI integration is next. See
 `MILESTONES.md` for the authoritative tracker.
